@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "kind": "bundle",
+  "features": [
+    {
+      "id": "slowness-journal",
+      "title": "Journal of the browser's slow moments",
+      "summary": "Every open DSH tab records its long frames, slow requests and idle redraw loops, with the machine load, to a local journal an agent reads after a slowdown.",
+      "details": "The browser half observes long animation frames (with the scripts that ran in them, what started each one and the layout it forced), requests whose browser queue plus server time crossed a threshold, and, once a minute while nobody uses the page, one second of style writes, animation-frame requests and repainting animations. A tab sends its batch every ten seconds; the Host adds the load average, free memory and the busiest processes, and appends it to one JSONL file per day under $DSH_HOME/frontend-traces. The frontend_traces_window tool reads a time window back, and scripts/report.mjs maps each script position to its plugin and source file through the served bundles' source maps. Nothing leaves the machine, and no query string or launch token is stored.",
+      "surfaces": ["client", "host", "tool", "settings"],
+      "surface": "infrastructure",
+      "destination": "none",
+      "currentSurface": "client: background recorders in every tab",
+      "configuration": [
+        {
+          "key": "enabled",
+          "defaultValue": "true",
+          "constraints": "Boolean. Off stops every recorder in every open tab live, and the Host stores nothing a stale tab still sends.",
+          "coveredBy": ["frontend-traces.switch-live", "frontend-traces.host-off-stores-nothing"]
+        },
+        {
+          "key": "longFrames",
+          "defaultValue": "true",
+          "constraints": "Boolean. Records long animation frames (Chrome and Edge 123+; other browsers record none).",
+          "coveredBy": ["frontend-traces.long-frame-scripts"]
+        },
+        {
+          "key": "longFrameMs",
+          "defaultValue": "100",
+          "constraints": "50 to 5000 ms. The browser reports no frame under 50 ms.",
+          "coveredBy": ["frontend-traces.long-frame-threshold"]
+        },
+        {
+          "key": "slowRequests",
+          "defaultValue": "true",
+          "constraints": "Boolean. Same-origin fetch and XHR only; streams are left out.",
+          "coveredBy": ["frontend-traces.slow-request-split"]
+        },
+        {
+          "key": "slowRequestMs",
+          "defaultValue": "1000",
+          "constraints": "100 to 60000 ms, counted as browser queue plus server time.",
+          "coveredBy": ["frontend-traces.slow-request-split"]
+        },
+        {
+          "key": "frameChurn",
+          "defaultValue": "true",
+          "constraints": "Boolean. One one-second sample a minute, only while the tab is visible and nobody used it for ten seconds.",
+          "coveredBy": ["frontend-traces.churn-targets", "frontend-traces.churn-raf-callers"]
+        },
+        {
+          "key": "retentionDays",
+          "defaultValue": "7",
+          "constraints": "1 to 90 days; older day files are deleted at most once an hour.",
+          "coveredBy": ["frontend-traces.retention"]
+        }
+      ],
+      "states": ["off", "recording", "batch-sent", "batch-lost"],
+      "failureModes": [
+        "A batch that cannot reach the Host is logged as a warning in the browser console and dropped; recording continues.",
+        "A journal write that fails logs a Host warning and loses that batch; the next one is written normally.",
+        "A Host without `ps` (Windows, a missing binary, no subprocess service) stores the load and memory with an empty process list.",
+        "A page that stutters for long stores at most 30 events of each kind per minute; the batch counts the dropped ones.",
+        "A hidden tab records nothing: the browser throttles it, so its timings would not describe the page.",
+        "A browser without the Long Animation Frames API records slow requests and redraw loops only."
+      ],
+      "externalDependencies": [
+        {
+          "id": "Long Animation Frames and Resource Timing (browser)",
+          "boundary": "Reads PerformanceObserver entries; never patches the page beyond a pass-through requestAnimationFrame counter.",
+          "deterministicFake": "src/recorder.test.ts feeds fixed long-animation-frame and resource entries through a fake PerformanceObserver."
+        },
+        {
+          "id": "ps",
+          "boundary": "One header-less `ps` run per batch burst (reused for ten seconds); only pid, CPU, RSS and the command's base name are read.",
+          "deterministicFake": "src/host.test.ts injects the process listing and asserts the parsed names and the span."
+        }
+      ],
+      "verification": [
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.long-frame-scripts",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "keeps the slowest scripts first, with what started them and the layout they forced"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.long-frame-threshold",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "ignores a frame under the threshold"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.slow-request-split",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "splits a slow request into browser queue, server and download, without its query string"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.churn-targets",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "names the elements an idle page keeps restyling"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.churn-raf-callers",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "counts animation-frame requests only while sampling, and names their caller"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.switch-live",
+          "file": "plugins/@dshfiles/frontend-traces/src/recorder.test.ts",
+          "testName": "observes nothing while switched off, and starts and stops its observers live"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.host-off-stores-nothing",
+          "file": "plugins/@dshfiles/frontend-traces/src/host.test.ts",
+          "testName": "stores nothing while the recorder is switched off, even from a tab that still sends"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.window-read",
+          "file": "plugins/@dshfiles/frontend-traces/src/host.test.ts",
+          "testName": "stores a batch with the machine and reads it back by time window"
+        },
+        {
+          "kind": "unit-test",
+          "id": "frontend-traces.retention",
+          "file": "plugins/@dshfiles/frontend-traces/src/host.test.ts",
+          "testName": "deletes only day files older than the retention"
+        },
+        {
+          "kind": "not-applicable",
+          "id": "frontend-traces.browser-journey",
+          "reason": "Infrastructure with no user surface of its own: the journal, the frontend_traces_window tool and the report script are its only outward effects, covered by the unit tests above and checked on a live tab with scripts/report.mjs."
+        }
+      ],
+      "telemetry": [
+        {
+          "kind": "automatic",
+          "source": "api-dispatch"
+        },
+        {
+          "kind": "automatic",
+          "source": "agent-tool"
+        },
+        {
+          "kind": "custom",
+          "span": "frontend-traces machine snapshot",
+          "file": "plugins/@dshfiles/frontend-traces/src/host.test.ts",
+          "testName": "holds one span per ps run and reuses a fresh snapshot"
+        }
+      ]
+    }
+  ]
+}

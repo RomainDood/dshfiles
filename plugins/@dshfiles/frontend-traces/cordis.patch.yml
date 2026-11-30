@@ -1,0 +1,6 @@
+# The Loader row id keeps the scope, so it shares one global namespace with
+# every other bundle in the profile. Its settings (Settings > Frontend traces)
+# switch every recorder on or off live.
+- insert:
+    - id: dshfiles-frontend-traces
+      name: '@dshfiles/frontend-traces'
