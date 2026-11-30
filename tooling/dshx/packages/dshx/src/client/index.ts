@@ -5,6 +5,7 @@ import { ClientContributionModel } from './define.js'
 import { HostCommandsModel } from './host-commands.js'
 export { observeStandaloneDisplay } from './host-commands.js'
 import { LocaleNamespaceModel } from './locale.js'
+import { AppServicesModel } from './app-services.js'
 import { BrowserBroker } from './broker.js'
 import { PluginHooksModel } from './hooks.js'
 import { PluginContextModel } from './plugin-context.js'
@@ -117,6 +118,11 @@ export { CommandChords } from './command-chords.js'
 export { CommandKeys } from './command-keys.js'
 export type { KeyStep, ParsedKeys } from './command-keys.js'
 export { Command, Composer, Dialogs, SessionScreen, Toasts } from './app-services.js'
+/**
+ * The app dialogs for code outside a plugin context (a native-fork Service): the provided `Dialogs`, else plain browser
+ * dialogs. Inside a plugin, use `api.dialogs`.
+ */
+export const appDialogs = AppServicesModel.dialogs
 export { LinkHandler, MarkdownLinks } from './links.js'
 export { Browser, Changes, Files } from './app-contracts.js'
 export type { BrowserService, ChangesService, FilesListing, FilesService } from './app-contracts.js'
@@ -129,10 +135,13 @@ export type {
   CommandTrigger,
   CommandsService,
   ComposerAttachment,
+  ComposerAnnotation,
   ComposerModelSelection,
   ComposerService,
   ComposerTarget,
   ConfirmInput,
+  DecideAnswer,
+  DecideInput,
   DialogsService,
   EnvironmentService,
   LayoutService,

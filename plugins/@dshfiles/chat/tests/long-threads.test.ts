@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
-import { afterEach, describe, expect, it } from 'vitest'
-import { findInLoadedRows, findTextRanges } from '../src/native/chat/find-reveal.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { findInLoadedRows, findTextRanges, revealFindHit, type FindRevealOutcome } from '../src/native/chat/find-reveal.ts'
 import { SinceYouLeftRecapModel } from '../src/native/chat/since-you-left.ts'
 import { ThreadFindModel, type FindHit } from '../src/native/chat/thread-find-model.ts'
-import { mergeTurnRailItems, type TurnRailItem } from '../src/native/chat/turn-rail-items.ts'
+import { mergeTurnRailItems, seenBoundaryIndex, type TurnRailItem } from '../src/native/chat/turn-rail-items.ts'
 import { SinceYouLeftModel, ThreadToolsModel } from '../src/thread-tools.ts'
+import { SeenTurns } from '../src/native/seen-turns.ts'
 import { TurnMarksModel, type TurnMark } from '../src/turn-marks.ts'
 
 const mark = (turn: number, seq: number, extra: Partial<TurnMark> = {}): TurnMark => ({
@@ -130,6 +131,54 @@ describe('find model', () => {
     expect(ThreadFindModel.rowFor(rows, 110)).toBe('answer')
     expect(ThreadFindModel.rowFor(rows, 99)).toBeNull()
   })
+
+  it('toggles event-type filters and maps them to index types and DOM row kinds', () => {
+    expect(ThreadFindModel.eventTypesFor([])).toBeUndefined()
+    expect(ThreadFindModel.flowKindsFor([])).toBeUndefined()
+
+    const agent = ThreadFindModel.toggleFilter([], 'assistant')
+    expect(agent).toEqual(['assistant'])
+    expect(ThreadFindModel.eventTypesFor(agent)).toEqual(['assistant/message'])
+    expect([...(ThreadFindModel.flowKindsFor(agent) ?? [])]).toEqual(['assistant-step'])
+
+    const conversation = ThreadFindModel.toggleFilter(agent, 'user')
+    expect(conversation).toEqual(['assistant', 'user'])
+    expect(ThreadFindModel.eventTypesFor(conversation)).toEqual(['assistant/message', 'user/message'])
+    expect([...(ThreadFindModel.flowKindsFor(conversation) ?? [])]).toEqual(['assistant-step', 'user', 'steering', 'turn-trigger'])
+
+    // Selecting the remaining category collapses back to All.
+    expect(ThreadFindModel.toggleFilter(conversation, 'tools')).toEqual([])
+    expect(ThreadFindModel.toggleFilter(agent, 'assistant')).toEqual([])
+  })
+})
+
+describe('find reveal', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  // jsdom has no CSS namespace; the reveal escapes row keys with CSS.escape.
+  const stubCss = () => vi.stubGlobal('CSS', { escape: (value: string) => value.replace(/[^\w-]/g, character => `\\${character}`) })
+  const revealIn = (allowed: ReadonlySet<string> | undefined) => {
+    stubCss()
+    document.body.innerHTML = [
+      '<div id="list"><div data-chat-turn="1">',
+      '<div data-chat-node-key="process" data-chat-flow-kind="turn-process">Worked for 3s</div>',
+      '<div data-chat-node-key="tool" data-chat-flow-kind="tool-call">quartzite tool output</div>',
+      '<div data-chat-node-key="agent" data-chat-flow-kind="assistant-step">quartzite agent reply</div>',
+      '</div></div>',
+    ].join('')
+    const target = { list: () => document.getElementById('list'), turn: 1, row: () => 'process', terms: ['quartzite'] }
+    return new Promise<FindRevealOutcome>(resolve => {
+      revealFindHit(allowed === undefined ? target : { ...target, allowed }, resolve)
+    })
+  }
+  const landedRow = (outcome: FindRevealOutcome) =>
+    outcome.kind === 'text' ? outcome.range.startContainer.parentElement?.closest<HTMLElement>('[data-chat-node-key]')?.dataset.chatNodeKey : outcome.kind
+
+  it('lands inside the rows the active filter keeps when it scans a Turn', async () => {
+    expect(landedRow(await revealIn(undefined))).toBe('tool')
+    expect(landedRow(await revealIn(ThreadFindModel.flowKindsFor(['assistant'])))).toBe('agent')
+  })
 })
 
 describe('find in the rendered rows', () => {
@@ -156,6 +205,21 @@ describe('find in the rendered rows', () => {
       ['b', 0],
       ['b', 1],
     ])
+  })
+
+  it('filters loaded-window matches by chat flow kind when a filter is active', () => {
+    document.body.innerHTML = [
+      '<div id="list">',
+      '<div data-chat-node-key="u1" data-chat-flow-kind="user">quartzite prompt</div>',
+      '<div data-chat-node-key="t1" data-chat-flow-kind="tool-call">quartzite tool output</div>',
+      '<div data-chat-node-key="a1" data-chat-flow-kind="assistant-step">quartzite agent reply</div>',
+      '</div>',
+    ].join('')
+    const list = document.getElementById('list')
+    if (list === null) throw new Error('fixture')
+    expect(findInLoadedRows(list, ['quartzite'], ThreadFindModel.flowKindsFor(['assistant'])).map(hit => hit.nodeKey)).toEqual(['a1'])
+    expect(findInLoadedRows(list, ['quartzite'], ThreadFindModel.flowKindsFor(['tools'])).map(hit => hit.nodeKey)).toEqual(['t1'])
+    expect(findInLoadedRows(list, ['quartzite'], ThreadFindModel.flowKindsFor(['assistant', 'user'])).map(hit => hit.nodeKey)).toEqual(['u1', 'a1'])
   })
 })
 
@@ -239,5 +303,62 @@ describe('thread tools handoff', () => {
     SinceYouLeftModel.note({ sessionId: '', firstUnreadSeq: 1, finishedSeq: 2 })
     expect(SinceYouLeftModel.take('session-c', 6)).toEqual({ sessionId: 'session-c', firstUnreadSeq: 12, finishedSeq: 40 })
     expect(SinceYouLeftModel.take('', 6)).toBeNull()
+  })
+})
+
+describe('turn rail read boundary', () => {
+  const memoryStorage = (initial: string | null = null) => {
+    const values = new Map<string, string>()
+    if (initial !== null) values.set('dshfiles-chat:seen-turns', initial)
+    return {
+      values,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value)
+      },
+    }
+  }
+
+  it('remembers the highest Turn reached per Session and never moves the mark back', () => {
+    const storage = memoryStorage()
+    const seen = new SeenTurns(storage)
+    seen.markSeen('a', 12)
+    seen.markSeen('a', 4)
+    expect(seen.read('a')).toBe(12)
+    expect(new SeenTurns(storage).read('a')).toBe(12)
+    expect(seen.read('b')).toBeNull()
+  })
+
+  it('reseeds from the Host unread record, back to a lower Turn or to nothing seen yet', () => {
+    const seen = new SeenTurns(memoryStorage())
+    seen.markSeen('a', 30)
+    seen.reset('a', 11)
+    expect(seen.read('a')).toBe(11)
+    seen.reset('a', null)
+    expect(seen.read('a')).toBeNull()
+  })
+
+  it('drops the least recently reached Sessions beyond its limit and survives corrupt or absent storage', () => {
+    const seen = new SeenTurns(memoryStorage(), 2)
+    seen.markSeen('a', 1)
+    seen.markSeen('b', 1)
+    seen.markSeen('a', 2)
+    seen.markSeen('c', 1)
+    expect(seen.read('b')).toBeNull()
+    expect(seen.read('a')).toBe(2)
+    expect(seen.read('c')).toBe(1)
+    expect(new SeenTurns(memoryStorage('{not json')).read('a')).toBeNull()
+    expect(new SeenTurns(memoryStorage('[["a",-1]]')).read('a')).toBeNull()
+    expect(new SeenTurns(null).read('a')).toBeNull()
+  })
+
+  it('draws the boundary above the first Turn after the seen one, and nowhere at either end', () => {
+    const items = mergeTurnRailItems([], outline(4))
+    expect(seenBoundaryIndex(items, null)).toBe(-1)
+    expect(seenBoundaryIndex(items, 0)).toBe(-1)
+    expect(seenBoundaryIndex(items, 1)).toBe(1)
+    expect(seenBoundaryIndex(items, 2)).toBe(2)
+    expect(seenBoundaryIndex(items, 4)).toBe(-1)
+    expect(seenBoundaryIndex(items, 9)).toBe(-1)
   })
 })

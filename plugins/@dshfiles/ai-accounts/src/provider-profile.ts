@@ -12,6 +12,8 @@ import type { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropi
 import type { githubCopilotProvider } from '@earendil-works/pi-ai/providers/github-copilot'
 import type { createCommandCodeProvider } from './commandcode-provider.js'
 import type { createMistralProvider } from './mistral-provider.js'
+import type { createAntigravityProvider } from './antigravity-provider.js'
+import type { createVibeProvider } from './vibe-provider.js'
 
 /** DeepSeek's documented default effort when thinking is on and the request names none. */
 const DEEPSEEK_DEFAULT_EFFORT = 'high'
@@ -57,12 +59,39 @@ const OPENCODE_GO_STREAM_IDLE_TIMEOUT_MS = 300_000
 const streamIdleTimeoutMsFor = (upstreamId: string): number =>
   upstreamId === 'opencode-go' ? OPENCODE_GO_STREAM_IDLE_TIMEOUT_MS : SILENT_REASONING_STREAM_IDLE_TIMEOUT_MS
 
+/**
+ * Images one request may retain on a route, and how many of the oldest occurrences
+ * drop per overflow. The adapter refuses to dispatch above this budget and reports
+ * `IMAGE_OFFLOAD_REQUIRED`, which `dsh-compaction-image-offload` answers by replacing
+ * the oldest images with text and retrying. A budget above the provider's own ceiling
+ * never fires: the provider rejects the request instead and the turn ends with an
+ * unrecoverable `INVALID_REQUEST`.
+ */
+type ImageRequestBudget = {
+  /** Retained image occurrences one request may carry. */
+  readonly maxImages: number
+  /** Oldest occurrences offloaded per overflow; never above `maxImages`. */
+  readonly offloadQuantum: number
+}
+
+/**
+ * Mistral answers code 3051 (`Total number of images exceeds the maximum allowed of 20`)
+ * at the 21st image of one request, so a shared 50-image budget silently traded a
+ * recoverable offload for a failed turn.
+ */
+const MISTRAL_IMAGE_BUDGET: ImageRequestBudget = { maxImages: 20, offloadQuantum: 5 }
+
+/** No published ceiling under 50 on the OpenAI-compatible routes (Anthropic allows 100). */
+const DEFAULT_IMAGE_BUDGET: ImageRequestBudget = { maxImages: 50, offloadQuantum: 10 }
+
+const imageBudgetFor = (upstreamId: string): ImageRequestBudget => (upstreamId === 'mistral' ? MISTRAL_IMAGE_BUDGET : DEFAULT_IMAGE_BUDGET)
+
 const profilePins = new WeakMap<ResolvedPiAiProviderProfile, Readonly<Record<string, string>>>()
 const nativeModels = new WeakMap<ResolvedPiAiProviderProfile, ReadonlySet<string>>()
 
 /** Match the installed adapter's supported-thinking-level rule before publishing or applying a pin. */
 const supportsEffort = (
-  model: { readonly reasoning: boolean; readonly thinkingLevelMap?: Readonly<Record<string, string | null>> | undefined },
+  model: { readonly reasoning: boolean; readonly thinkingLevelMap?: Readonly<Record<string, string | null | undefined>> | undefined },
   effort: string,
 ): boolean => {
   if (!model.reasoning) return false
@@ -74,6 +103,12 @@ const supportsEffort = (
 export class ProviderProfileModel {
   static nativeModelIdsForProfile = (profile: ResolvedPiAiProviderProfile): ReadonlySet<string> => nativeModels.get(profile) ?? new Set()
   static reasoningDefaultsForProfile = (profile: ResolvedPiAiProviderProfile): Readonly<Record<string, string>> => profilePins.get(profile) ?? {}
+
+  /** The window a model runs with: the account's override when set, never above the provider's disclosed maximum. */
+  static effectiveContextWindow = (input: { readonly base: number; readonly override?: number | undefined; readonly max?: number | undefined }): number => {
+    if (input.override === undefined || !Number.isInteger(input.override) || input.override <= 0) return input.base
+    return input.max === undefined ? input.override : Math.min(input.override, input.max)
+  }
 
   static buildProfile = (params: {
     readonly defaultReasoningEffort?: string | null | undefined
@@ -92,11 +127,22 @@ export class ProviderProfileModel {
       | ReturnType<typeof githubCopilotProvider>
       | ReturnType<typeof createCommandCodeProvider>
       | ReturnType<typeof createMistralProvider>
+      | ReturnType<typeof createAntigravityProvider>
+      | ReturnType<typeof createVibeProvider>
     readonly provider: string
     readonly displayName: string
     readonly additionalModelIds: readonly string[]
     /** Models the provider catalog reported for this account, with the context window and input it disclosed. */
     readonly discoveredModels?: readonly LlmDiscoveredModel[]
+    /**
+     * The discovered context window replaces the static catalog's for a model both list. Set for Codex, whose backend
+     * is the authority over pi-ai's catalog; other providers keep their static limits.
+     */
+    readonly discoveryRefinesCatalog?: boolean
+    /** Per-model context windows this account asks for, clamped to `maxContextWindows` when the provider disclosed one. */
+    readonly contextWindowOverrides?: Readonly<Record<string, number>> | undefined
+    /** The largest window the provider accepts per model id, when it said so. */
+    readonly maxContextWindows?: ReadonlyMap<string, number>
     /** Sees every HTTP response this account's provider receives, e.g. to read a declared Retry-After. */
     readonly onResponse?: (response: { readonly status: number; readonly headers: Readonly<Record<string, string>> }) => void
     readonly cacheRetention?: () => Readonly<Record<string, CacheRetention>>
@@ -123,7 +169,7 @@ export class ProviderProfileModel {
       // Command Code knows each model's own efforts and modalities; a neighbour's would be wrong.
       const described = 'describeModel' in params.upstream ? params.upstream.describeModel(id, discovered.get(id)) : undefined
       if (described !== undefined) {
-        models.push({ ...described, provider: params.provider, name: AccountsRules.accountModelName(params.provider, id) })
+        models.push({ ...described, provider: params.provider, name: AccountsRules.accountModelName(params.provider, described.name) })
         continue
       }
       const api = id.startsWith('anthropic/') || id.startsWith('claude-') ? 'anthropic-messages' : 'openai-completions'
@@ -136,9 +182,37 @@ export class ProviderProfileModel {
         upstreamModels.find(model => model.api === api) ??
         upstreamModels[0]
       if (template === undefined) continue
-      models.push({ ...template, id, provider: params.provider, name: AccountsRules.accountModelName(params.provider, id) })
+      // Codex Spark reads text only. pi-ai 1.5 dropped the last Spark from its catalog, so a custom Spark id has no
+      // family template left and would otherwise copy a GPT model that reads images.
+      const found = discovered.get(id)
+      const reported = found?.inputModalities?.filter(modality => modality === 'text' || modality === 'image')
+      const input =
+        reported !== undefined && reported.includes('text')
+          ? reported
+          : familyTemplate === undefined && gptFamily?.endsWith('-codex-spark') === true
+            ? ['text' as const]
+            : template.input
+      models.push({
+        ...template,
+        id,
+        input,
+        // A discovered model keeps the limits its provider reported, not its template's.
+        ...(found?.contextWindow !== undefined && found.contextWindow > 0 && { contextWindow: found.contextWindow }),
+        ...(found?.maxTokens !== undefined && found.maxTokens > 0 && { maxTokens: found.maxTokens }),
+        provider: params.provider,
+        name: AccountsRules.accountModelName(params.provider, id),
+      })
     }
-    const offeredModels = models.filter(model => !hidden.has(model.id)).sort((left, right) => rank(left.id) - rank(right.id))
+    const sized = models.map(model => {
+      const reported = params.discoveryRefinesCatalog === true ? discovered.get(model.id)?.contextWindow : undefined
+      const contextWindow = ProviderProfileModel.effectiveContextWindow({
+        base: reported !== undefined && reported > 0 ? reported : model.contextWindow,
+        override: params.contextWindowOverrides?.[model.id],
+        max: params.maxContextWindows?.get(model.id),
+      })
+      return contextWindow === model.contextWindow ? model : { ...model, contextWindow }
+    })
+    const offeredModels = sized.filter(model => !hidden.has(model.id)).sort((left, right) => rank(left.id) - rank(right.id))
     // A pinned effort is offered as an override on the model it belongs to, which
     // is the seam the adapter materializes a default through: an explicit caller
     // choice still wins, and an unpinned model keeps the provider's own default.
@@ -152,11 +226,12 @@ export class ProviderProfileModel {
     const modelOverrides = Object.fromEntries(
       offeredModels.flatMap(model => {
         const effort = pins[model.id]
-        const levels: Readonly<Record<string, string | null>> | undefined = model.thinkingLevelMap
+        const levels: Readonly<Record<string, string | null | undefined>> | undefined = model.thinkingLevelMap
         return effort === undefined ? [] : [[model.id, { reasoningEfforts: { [effort]: levels?.[effort] ?? effort } }]]
       }),
     )
 
+    const imageBudget = imageBudgetFor(params.upstream.id)
     const profile: ResolvedPiAiProviderProfile = {
       provider: params.provider,
       displayName: params.displayName,
@@ -166,8 +241,8 @@ export class ProviderProfileModel {
       maxRequestImageBytes: 20_971_520,
       requestImagePixelBudget: 4_194_304,
       requestImageMaxBytes: 1_048_576,
-      maxRequestImages: 50,
-      imageOffloadCountQuantum: 10,
+      maxRequestImages: imageBudget.maxImages,
+      imageOffloadCountQuantum: imageBudget.offloadQuantum,
       modelErrors: new Map(),
       configuredMaxTokens: new Map(),
       retryPolicy: {

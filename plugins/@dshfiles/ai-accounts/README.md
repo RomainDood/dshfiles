@@ -1,6 +1,6 @@
 # AI Accounts
 
-![Reference-faithful Models and inline settings](docs/screenshots/reference-dashboard-models.png)
+![The Models tab: the models table, with the account defaults one link away on Settings](docs/screenshots/reference-dashboard-models.png)
 
 [Settings](docs/screenshots/reference-dashboard-settings.png) · [Usage](docs/screenshots/reference-dashboard-usage.png) · [Design-to-implementation checklist](docs/reference-dashboard.md)
 
@@ -23,8 +23,8 @@ makes the strip a filter (`usageStripPinned`): only pinned accounts are segments
 ("CC1 10% · CC2 12% · CC3 limit 2h 40m +3"; a reset only at the limit); its sheet lists every account with its reset.
 
 AI Accounts runs several subscription accounts side by side. Codex, Claude,
-Mistral, OpenCode Go and Command Code accounts each become their own route in the
-model picker. GitHub Copilot connects through GitHub's device-code OAuth flow. Cursor
+Antigravity (Google AI plans), Mistral, Mistral Vibe CLI, OpenCode Go and Command Code accounts each become their own
+route in the model picker. GitHub Copilot connects through GitHub's device-code OAuth flow. Cursor
 accounts only track identity and quota: DSH has no Cursor agent runtime, so
 Cursor sessions run outside DSH.
 
@@ -137,7 +137,7 @@ New Codex and Claude profiles use private homes under the active accounts store,
 
 Agent tools share the setup/save/order APIs. Starting or cancelling sign-in requires a user request; cancellation has an explicit opt-in. Device codes and approval URLs are returned only to the browser, never raw agent/plugin responses. There is no intercepted Claude.ai OAuth or fabricated token-validity control.
 
-**Sign out** is a separate, explicitly confirmed operation that preserves the account profile and preferences. Supported scopes are an exact private Codex home, an exact Claude Code directory, an account-owned Copilot grant, or a sole-account private DSH key reference. Unsupported shared/global CLI logins and externally owned references show a disabled action with the reason instead of deleting outside credentials. Codex logout uses the official CLI and an unsigned private tombstone to prevent shared-home reseeding. A canonical-home owner excludes materialization and the complete token-refresh read/modify/persist sequence during logout; metadata/login changes share an account operation guard. Filesystem ownership, permissions and link guards are checked before mutation. Automated verification uses fake executables only; no real provider sign-out is claimed.
+**Sign out** (in the account actions menu, ⋯) is a separate, explicitly confirmed operation that preserves the account profile and preferences. Supported scopes are an exact private Codex home, an exact Claude Code directory, an account-owned Copilot grant, or a sole-account private DSH key reference. Unsupported shared/global CLI logins and externally owned references show the reason in the confirmation, with Sign out disabled, instead of deleting outside credentials. Codex logout uses the official CLI and an unsigned private tombstone to prevent shared-home reseeding. A canonical-home owner excludes materialization and the complete token-refresh read/modify/persist sequence during logout; metadata/login changes share an account operation guard. Filesystem ownership, permissions and link guards are checked before mutation. Automated verification uses fake executables only; no real provider sign-out is claimed.
 
 Automated verification uses fake CLI/device responses and a loopback provider. It does not approve real OpenAI/GitHub consent. Installed official CLI compatibility and real provider approval remain separate, human-dependent checks. The third-party Claude.ai OAuth boundary follows [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance.md); this plugin keeps the unmodified official CLI path separate.
 
@@ -147,7 +147,8 @@ Automated verification uses fake CLI/device responses and a loopback provider. I
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Codex          | **Continue with Codex** in quick setup (official CLI device approval); existing CLI login remains supported                                              | yes         | 5-hour and weekly windows, banked resets                                                                                    |
 | Claude         | `claude auth login` under the account's `CLAUDE_CONFIG_DIR`; an optional `claude setup-token` in DSH credentials or the Host environment serves requests | yes         | 5-hour, weekly, weekly Opus/Sonnet, extra usage spend vs monthly cap (`/api/oauth/usage`)                                   |
-| Mistral        | Mistral Vibe login (`~/.vibe/.env`, macOS Keychain), or a key in DSH credentials or the Host environment                                                 | yes         | monthly Vibe allowance from `/v1/billing/budget` (what Mistral Vibe's footer reads; best effort)                            |
+| Mistral        | Mistral Vibe login (`~/.vibe/.env`, macOS Keychain), or a key in DSH credentials or the Host environment                                                 | yes         | monthly API credit and Vibe & Studio allowance from `/v1/billing/budget` (best effort)                                      |
+| Vibe CLI       | the `vibe` CLI's own `vibe --setup` login in the account's VIBE_HOME; requests run the CLI, never HTTP                                                   | yes         | Vibe & Studio allowance from `/v1/billing/budget`, read with the CLI login's key                                            |
 | OpenCode Go    | key in DSH credentials or the Host environment                                                                                                           | yes         | rolling, weekly and monthly windows                                                                                         |
 | Command Code   | key in DSH credentials or the Host environment, or `cmd login`                                                                                           | yes         | 5-hour and weekly window limits (`/alpha/billing/credits`)                                                                  |
 | GitHub Copilot | GitHub device-code OAuth; grant and refresh token stay in DSH credentials                                                                                | yes         | premium requests and chat, from GitHub's internal `copilot_internal/user` (what GitHub's Copilot clients read; best effort) |
@@ -157,6 +158,35 @@ GitHub Copilot sign-in opens GitHub's device authorization page and shows a
 short code in AI Accounts. Each account's OAuth grant is stored as a DSH
 credential record, separate from `accounts.json`; the plugin refreshes tokens
 through pi-ai and offers the Copilot models returned for that subscription.
+
+### Codex models and context windows
+
+A Codex account lists the models its plan exposes. The Host reads
+`GET https://chatgpt.com/backend-api/codex/models` with the account's own
+ChatGPT login, the same endpoint Codex CLI reads. A stale login is refreshed
+through the same path requests use. This happens at Host start and each time
+the account's **Models** tab opens (`ai_accounts_catalog`). Only models the
+backend marks `visibility: "list"` appear; hidden ones (`gpt-reserve`, review
+helpers) never do. pi-ai's static Codex models stay listed. The backend's
+`context_window` replaces the static window, and a model pi-ai does not know
+yet becomes a full `openai-codex-responses` model (128k output, the reasoning
+levels of its family). If discovery fails, the account keeps its previous or
+static list. The Host log says why, with the next step: reopen **Models** to
+retry, or sign in again if the login expired.
+
+Each model's **Context window** column in **Models** raises or lowers the
+window DSH uses for that model on this account. The choices go up to the
+backend's `max_context_window` (for example, `gpt-6.2-astra`: default 272k, max
+872k). The window changes when DSH compacts and how much a request may carry. A
+larger window uses more of the plan per turn; pi-ai prices input above 272k at
+a higher tier. **Default** removes the override. Overrides are stored per account as
+`contextWindowOverrides` in the accounts file. They apply even while the
+account inherits the provider's model settings. A value above the backend
+maximum is saved as that maximum. Agents read the windows with
+`ai_accounts_catalog` (`context 272k (max 872k)`) and change them with
+`ai_accounts_set_context_window` (`contextWindow: null` restores the default)
+only when the user asks. Accounts in one fail-over pool must use the same
+window for a model, or they stop counting as compatible for it.
 
 The plugin reads Claude Code's login but never refreshes it. When that token
 expires, run Claude Code once on the account. Quota needs the interactive
@@ -208,7 +238,10 @@ follows its routed account.
 
 Agents change the same setting with the `ai_accounts_set_extra_usage` tool,
 which runs only when the user asks. It is stored in the accounts file as
-`useExtraUsage` next to the other per-account settings.
+`useExtraUsage` next to the other per-account settings. A quota card carries
+that gate as `useExtraUsage` beside the provider's own reading
+(`usage.extraUsage.enabled`): they are independent, so a provider that keeps
+reporting its extra usage on is not the DSH switch turning itself back on.
 
 Cursor publishes no usage API,
 so the plugin reads the dashboard's own endpoint. If Cursor changes that
@@ -227,9 +260,13 @@ other Mistral subscription path (t3code and Zed run Vibe over ACP instead).
   Windows keyrings are not read; use `.env` or a key reference there. A named key reference never falls back to the
   Vibe login. DSH does not implement Vibe's undocumented browser sign-in or its OIDC client.
 - **Requests.** pi-ai's Mistral transport: `https://api.mistral.ai/v1/chat/completions` with the account's bearer key and
-  `x-affinity` set to the conversation for prompt caching.
-- **Models.** pi-ai's Mistral catalog, plus DeepSeek V4.1 Flash 1017 (`deepseek-v4-1-flash-1017`), which Mistral hosts
-  but pi-ai does not list yet, with the limits and price its model page documents. Then the Vibe plan catalog
+  `x-affinity` set to the conversation for prompt caching. Every request made this way draws the plan's included **API
+  usage** (the API credit), never the Vibe & Studio allowance: Mistral bills attribution to the client, not the model,
+  so a plain API-key call to `mistral-vibe-cli-latest` still spends the API credit (verified 2026-11-27 against
+  `/v1/billing/budget`). A **Vibe CLI** account is the way to reach the Vibe & Studio allowance: it runs the official
+  CLI itself (see [Mistral Vibe through the Vibe CLI](#mistral-vibe-through-the-vibe-cli)).
+- **Models.** pi-ai's Mistral catalog, including DeepSeek V4.1 Flash 1017 (`deepseek-v4-1-flash-1017`), which pi-ai
+  lists since 1.5; an older pi-ai gets it from our own entry, with the limits and price its model page documents. Then the Vibe plan catalog
   (`/v1/model-catalog?surface=vibe-code`, e.g. `mistral-vibe-cli-latest`), falling back to the documented `/v1/models`;
   only tool-capable chat models are offered, each with the context window and image
   input Mistral reports for it. Large 4, GLM 5.3 Flash and DeepSeek V4.1 Flash always offer image input, as their
@@ -239,10 +276,65 @@ other Mistral subscription path (t3code and Zed run Vibe over ACP instead).
   GLM 5.3 Flash and `zai-glm-latest` low/high/max; DeepSeek V4.1 Flash low/high/max (undocumented, as a live account
   serves it). None of them accepts `none`, so they offer no Off and a request without an effort omits `reasoning_effort`.
   Other models keep pi-ai's catalog levels.
-- **Quota.** The monthly Vibe allowance and plan name from `/v1/billing/budget` and `/v1/billing/subscription`, the reads
-  Mistral Vibe's footer uses. They are not in Mistral's public API reference: a key without a plan allowance, or a member
-  without the usage permission, shows **Quota unavailable**, never a guessed percentage.
+- **Quota.** Two included buckets, both from `/v1/billing/budget`: the **API credit** (`api_budget`) and the **Vibe &
+  Studio allowance** (`vibe_budget`), each as its own window with the percent left, its money when the bucket reports
+  `initial_budget`/`currency`, and the reset. The plan name comes from `/v1/billing/subscription`. The reads are the
+  ones Mistral Vibe's footer uses and are not in Mistral's public API reference: a key without a plan allowance, or a
+  member without the usage permission, shows **Quota unavailable**, never a guessed percentage. The tightest bucket
+  decides the card's status, so a spent API credit reads rate-limited even while the Vibe allowance is untouched.
 - **Sign out.** Not offered: the key belongs to Mistral Vibe or your credential store. Revoke it in console.mistral.ai.
+
+## Mistral Vibe through the Vibe CLI
+
+A **Vibe CLI** account publishes a second Mistral route that runs the official `vibe` CLI instead of sending HTTP. It
+exists for one reason: a Mistral plan bills two included buckets, and a plain API-key request always draws the **API
+credit**, while only the Vibe CLI itself draws the **Vibe & Studio allowance**. With the API credit spent, this route
+keeps work moving on the same plan. Verified on 2026-11-27: one headless `vibe` turn left `api_budget` at 100 % and
+moved `vibe_budget` from 0 % to 0.00336 %.
+
+- **Install and sign in.** Install the CLI on the Host (`vibe --setup` → **Launch browser**). The login lives in the
+  account's **VIBE_HOME** (empty means `~/.vibe`), which is also where the CLI keeps its config, catalog cache and logs.
+  DSH never reads, copies or prints that credential; the CLI process uses it in place.
+- **Headless CLI (default).** Each DSH step spawns one
+  `vibe --prompt-file <transcript> --output streaming --output-dir <tmp> --model <id> --system-prompt-file <DSH prompt>`
+  process in a private temporary workdir, with `--approval-policy ask` (a headless turn has nobody to approve a tool, so
+  an unapproved call is denied) and `--max-turns 4`. The next step replays the transcript as text, so a step always sees
+  the conversation DSH holds. An inherited `MISTRAL_API_KEY` is removed from the child environment, because Vibe reads
+  the variable before its own login and that would bill the API credit instead.
+- **ACP host tools (opt in).** In the Vibe account's **Runtime paths → Bridge**, choose **ACP host tools**. Agents can
+  make the same change through `ai_accounts_save_account` with `draft.bridge: 'acp'`. One `vibe-acp` process per thread
+  receives DSH tools over MCP (Vibe names them `mcp_dsh.<tool>`). Vibe's permission request only admits the MCP
+  call; DSH's normal executor then applies the calling session's exact sandbox and approval policy and returns the
+  result to Vibe. Disabling prompts does not deny otherwise permitted calls.
+- **Vibe's own tools.** Vibe 3.1.5 lists its `write_file`, `edit`, `bash` and `run_typescript` whatever the agent
+  profile says, but denies (`Tool execution denied by approval policy`, without asking DSH) any builtin the profile's
+  `enabled_tools` leaves out. The managed profile therefore lists `bash`, `write_file` and `edit` beside the read-only
+  builtins. DSH runs Vibe in its `ask` mode and answers each request the way the calling session (a subagent inherits
+  its parent's) treats a native tool: reads run; under `danger-full-access` everything runs without asking; under
+  `workspace-write` a `write_file`/`edit` whose file (symlinks resolved) lies inside the session's writable roots runs;
+  any other write or command (which DSH cannot sandbox) asks the session, and a session with approvals off denies it.
+  Vibe's own resolver may still run a command it deems read-only (such as `uname`) without asking. Vibe offers its
+  builtins up front and DSH's tools only through `search_tool_functions`, and its builtins run in an empty private
+  folder, so the managed profile appends a short "Tools on this route" section to DSH's instructions telling the model
+  to use `mcp_dsh.bash`, `mcp_dsh.write`, `mcp_dsh.edit` and the other bridged tools DSH offers for project work.
+- **Vibe ACP preferences.** Under Settings → AI Accounts → Mistral Vibe ACP, **Vibe builtin approvals**
+  (`vibe.acpApprovalPolicy`) follows the calling session (`session`, default) or asks the session before every Vibe
+  builtin, reads included (`ask`). **Only use DSH tools** (`vibe.strictTools`, off by default) denies every Vibe
+  builtin. Changes apply on the next model step. Neither setting changes DSH tool permissions. Vibe keeps its private
+  working directory; use DSH tools for paths relative to the thread workspace.
+- **Reset/recovery.** The generated `agent/.vibe/agents/dsh.toml` lives under the Host temporary directory in
+  `dsh-vibe-acp-*`, not in VIBE_HOME. It is reused while the settings and prompt are unchanged and removed when the
+  process stops. Switch the account away from ACP to reset it. If Vibe cannot write its own home, make VIBE_HOME
+  writable or choose **Headless CLI** explicitly; DSH will not silently fall back to a route that does not use DSH tools.
+- **Models.** The CLI's own catalog (read from `$VIBE_HOME/model_catalog_cache.json`, Vibe 3.1.5): **Mistral Large 4**
+  (`mistral-large-4`, `mistral-large-4-0-3`), **Mistral Medium 3.5** (`mistral-medium`, `mistral-medium-3.5`,
+  `mistral-vibe-cli-latest`), **GLM 5.3** (`glm-5-3`, `zai-glm-5`, `zai-glm-latest`), **GLM 5.3 Flash**, and **DeepSeek
+  V4.1 Flash 1017** (`deepseek-v4-1-flash-1017`). Each keeps the context window, image input and thinking levels the
+  CLI lists for it (`--thinking`), so an effort the model does not offer is not sent. Aliases resolve to the model id the
+  CLI accepts.
+- **Usage.** Headless reads tokens and cost from `export.json`; ACP reads them from `usage_update`. The Vibe CLI
+  card tracks only the Vibe & Studio allowance from `/v1/billing/budget`. A spent API credit does not affect it.
+  ACP also records `vibe describe` and `vibe prompt` spans without home paths, prompt text or model IDs.
 
 ## Claude through the Claude Code CLI
 
@@ -259,6 +351,44 @@ with `toolUse`, and DSH's tool result releases it, so the same process continues
 A new user turn goes to the same process; a process whose transcript diverged (an edit, a compaction, a Host restart)
 is replaced by one that receives the transcript so far as text. Idle processes stop after 30 minutes, and at most six
 run at once. `src/claude-cli.ts` holds the transport; a setup-token or API key keeps the Messages API.
+
+## Google AI plans through the Antigravity CLI
+
+![Connect an Antigravity account with the official agy sign-in](docs/screenshots/antigravity-accounts.png)
+
+> **Use at your own risk.** Google does not support driving `agy` from another client, so this route depends on the
+> CLI as it ships today and may stop working at any time.
+
+Google serves its individual plans (free, Google AI Pro, Google AI Ultra) to coding agents only through its own
+[Antigravity CLI](https://antigravity.google/docs/cli/acp/), `agy`: Gemini CLI
+[stopped serving them](https://github.com/google-gemini/gemini-cli/discussions/28017) on 2026-06-18, and reusing a
+Google login outside Google's own client gets accounts suspended. An **Antigravity** account therefore never reads,
+copies or replays the Google login. It runs `agy acp`, the Agent Client Protocol server Google documents for editors,
+and lets that process talk to Google, the same way Claude accounts run the `claude` CLI.
+
+- **Install and sign in.** Install the CLI on the Host (`curl -fsSL https://antigravity.google/cli/install.sh | bash`),
+  then run `agy acp --login`: it prints a Google link, and the page it lands on shows a code to paste back. The login
+  lives under `$HOME/.gemini`. A second Google account gets its own folder in **HOME for agy**, signed in with
+  `HOME=<folder> agy acp --login`.
+- **Models.** Whatever the account's plan offers, read from `agy` itself when the account is read: one ACP session is
+  opened in a scratch folder, nothing is prompted, and each model's thought levels are read by selecting it (Gemini 4
+  Argon stops at High, for example). The plan name (`Google AI Pro`, `Antigravity Starter Quota`…) shows on the account.
+  Gemini 4 needs Google AI Pro or Ultra; the free tier offers Gemini 3.8 Flash and the third-party models Google adds to
+  it.
+- **Requests.** Each DSH conversation drives one `agy acp` process with its own private `--gemini-dir`, so the
+  conversation's files, settings and history stay out of the user's own `agy`, and are removed with the process. A
+  custom agent in that folder carries a neutral DSH system prompt and turns off Antigravity's built-in tools
+  (`tools: []`); DSH's tools reach the model over the same MCP bridge Claude uses (`src/cli-bridge.ts`), and a held call
+  ends the DSH step with `toolUse` until DSH's result releases it, inside the same ACP prompt. The model and thought
+  level are set with `session/set_config_option`; a level the model does not offer falls back to the closest lower one.
+  Thought summaries stream as thinking, and the turn's tokens and cache reads come from the prompt result.
+  `src/antigravity-acp.ts` holds the transport; `src/antigravity-processes.ts` runs `agy` on the Host's DSH subprocess
+  spawner, which stops the ACP front and its session worker together.
+- **System prompt.** Google answers 429 RESOURCE_EXHAUSTED to the harness identity and to the dev context that names this
+  checkout and its Web GUI. The route sends a neutral opener and leaves those two paragraphs out; every other
+  instruction DSH gives the model stays.
+- **Quota.** ACP exposes no quota, so the card names the plan and points to `agy` → `/usage` instead of guessing.
+- **Sign out.** Not offered: run `agy` and type `/logout`.
 
 ## API keys
 
@@ -435,7 +565,7 @@ unreset, and the reserve lasts, requests on that account go out as
 `gpt-reserve` (Settings › AI Accounts › Codex Luna Reserve, on by default);
 the picker and transcript keep the model you chose.
 
-Failure recovery (Settings › AI Accounts › Failure recovery) decides what a
+Failure recovery (Settings › AI Accounts › Failure recovery, behind **Edit**) decides what a
 failed request on an account route does, per kind: connection failure
 (resets, timeouts, 5xx, Envoy replay-buffer overflow, an overloaded provider such as
 Codex's "Our servers are currently overloaded"), rate limit, usage
@@ -474,7 +604,7 @@ same-provider fail-over step above: a failure whose kind fails over (connection,
 rate limit, exhausted by default) moves the work to the next enabled, healthy
 rung after the current one, never one the interrupted work already tried. Sticky
 distribution never walks the chain, except for a stalled stream: with **Fall
-back on stalled streams** (Settings › AI Accounts › Failure recovery,
+back on stalled streams** (Settings › AI Accounts › Failure recovery › Edit,
 `stalledStreamFallback`, off by default, needs transport fail-over on) a request
 that sends no data until its idle timeout (`pi-ai stream idle timeout after …ms`)
 moves to the thread's stored chain after its transport retries, under any

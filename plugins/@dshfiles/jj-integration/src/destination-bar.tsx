@@ -6,7 +6,9 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from '@dshfiles/plugin-ui/components/ui/popover'
 import { Spinner } from '@dshfiles/plugin-ui/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@dshfiles/plugin-ui/components/ui/tooltip'
-import { CheckIcon, ChevronDownIcon, CloudDownloadIcon, FolderIcon, GitBranchIcon } from '@dshfiles/plugin-ui/icons'
+import { ChevronDownIcon, CloudDownloadIcon, FolderIcon, GitBranchIcon } from '@dshfiles/plugin-ui/icons'
+import { cn } from '@dshfiles/plugin-ui/lib/utils'
+import { MENU_CHECK_INDICATOR_CLASS, MenuCheckGlyph } from '@dshfiles/plugin-ui/components/ui/menu-check'
 import { runHostRequest } from '@dshfiles/plugin-ui/lib/host-request'
 import { workspaceListed } from '@dshfiles/plugin-ui/lib/workspace-listed'
 import { createStoredValue } from '@dshfiles/plugin-ui/hooks/stored-value'
@@ -19,7 +21,9 @@ import { HostChip, multiHostApi } from '@dshfiles/multi-host/destination'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
 import { jjIntegrationApi, threadWorkspaceNameEffect, type DestinationView } from './api.js'
+import { BookmarkConflictAction } from './bookmark-conflict-dialog.js'
 import type { JjIntegrationTranslate } from './locales.js'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { mainViewSessionId, mainViewSessionVisitId } from './main-view-session.js'
 import { resolveNewThreadWorkspaceId } from './new-thread-workspace.js'
 import { workspaceHasOtherSession } from './thread-session-ownership.js'
@@ -42,7 +46,10 @@ export interface DestinationBarServices {
   readonly openWorkspace: (workspaceId: string, signal: AbortSignal) => Promise<void>
   readonly pickWorkspace: (workspaceId: string) => boolean
   readonly bindWorkspacePicker: (pick: (workspaceId: string) => void) => () => void
-  readonly openSession: (sessionId: string) => void | Promise<void>
+  /** The Session the main view shows, from the native selection; the Session list only counts retains. */
+  readonly shownSessionId: { readonly getSnapshot: () => SessionId | undefined; readonly subscribe: (listener: () => void) => () => void }
+  /** Open a Session; `replacing` names the New thread whose tab it takes over, so that tab does not stay behind. */
+  readonly openSession: (input: { readonly sessionId: string; readonly replacing: string | undefined }) => void | Promise<void>
 }
 
 /** The host chip leads the native row; `display: contents` lets each chip of the bar be an item of that row. */
@@ -263,7 +270,11 @@ const NotARepository = (props: { readonly t: JjIntegrationTranslate; readonly pa
           <TooltipContent className="dshx:max-w-72">{hint}</TooltipContent>
         </Tooltip>
       )}
-      {failure === null ? null : <span className="dshx:text-xs dshx:text-destructive">{props.t('enableJujutsuFailed', { message: failure })}</span>}
+      {failure === null ? null : (
+        <span role="alert" className="dshx:text-xs dshx:text-destructive">
+          {props.t('enableJujutsuFailed', { message: failure })}
+        </span>
+      )}
     </>
   )
 }
@@ -369,6 +380,7 @@ export const DestinationBar = (props: {
     services.pickWorkspace(current.projectWorkspaceId)
   }, [current, newThreadId, rootSelectionVisitId, services, showsSentThread, toggle.busy, workspaceId])
   const projectId = current?.projectWorkspaceId ?? workspaceId ?? ''
+  const refusedPath = services.workspaces.list.getSnapshot().items.find(item => item.workspaceId === projectId)?.path
   const localProjectPath = services.workspaces.list.getSnapshot().items.find(item => item.workspaceId === projectId)?.path
   // jj and git repositories both offer isolation and a bookmark (git: branch) to start from.
   const isJj = current !== undefined && current.vcs !== 'none'
@@ -378,7 +390,14 @@ export const DestinationBar = (props: {
   const bookmark = current === undefined ? null : WorkspaceToggle.startingBookmark({ destination: current, isolated, defaultBookmark })
   const [segmentOpen, setSegmentOpen] = useState(false)
   const remoteBookmarks = current?.remoteBookmarks ?? []
+  // The move a refusal answered: once the user resolves a conflicted bookmark, it runs again as asked.
+  const lastMove = useRef<{ readonly isolate: boolean; readonly base?: string } | null>(null)
+  // A move that went through is not one to run again after a later refusal.
+  useEffect(() => {
+    if (!toggle.busy && toggle.error === null) lastMove.current = null
+  }, [toggle.busy, toggle.error])
   const move = (request: { readonly isolate: boolean; readonly base?: string }): void => {
+    lastMove.current = request
     const leavingPath =
       current?.isolated === true ? services.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)?.path : undefined
     const leavingName = threadNameOf(leavingPath)
@@ -441,9 +460,20 @@ export const DestinationBar = (props: {
             <Tooltip>
               <TooltipTrigger asChild>
                 <PopoverTrigger asChild>
-                  <Button variant="ghost" className={chip} disabled={toggle.busy} aria-label={segmentName} data-run-segment="workspace">
+                  <Button
+                    variant="ghost"
+                    className={chip}
+                    disabled={toggle.busy}
+                    aria-label={segmentName}
+                    data-run-segment="workspace"
+                    // The composer's location chip names the working location only when it differs from this default.
+                    data-location-default={isolated === isolateByDefault ? '' : undefined}
+                  >
                     {isolated ? <GitBranchIcon className="dshx:size-3.5" /> : <FolderIcon className="dshx:size-3.5" />}
                     <span className="dshx:min-w-0 dshx:truncate">{segmentLabel}</span>
+                    {/* The two spans are one flex row, so a real space only reaches textContent: rich-composer joins
+                        segment text ("Own workspacefrom main" otherwise). */}
+                    {segmentDetail === undefined ? null : ' '}
                     {segmentDetail === undefined ? null : (
                       <span className="dshx:min-w-0 dshx:truncate dshx:font-normal dshx:text-muted-foreground">
                         from <span className="dshx:font-mono! dshx:text-xs">{segmentDetail}</span>
@@ -469,12 +499,19 @@ export const DestinationBar = (props: {
                     ).map(([choice, label, hint]) => {
                       const selected = (choice === 'own') === isolated
                       return (
-                        <CommandItem key={choice} value={label} keywords={[hint]} onSelect={() => choose(choice)} className="dshx:items-start">
+                        <CommandItem
+                          aria-current={selected ? 'true' : undefined}
+                          className="dshx:items-start"
+                          key={choice}
+                          keywords={[hint]}
+                          onSelect={() => choose(choice)}
+                          value={label}
+                        >
                           <span className="dshx:flex dshx:min-w-0 dshx:flex-1 dshx:flex-col dshx:gap-0.5">
                             <span className="dshx:font-medium">{label}</span>
                             <span className="dshx:text-xs dshx:text-muted-foreground">{hint}</span>
                           </span>
-                          {selected ? <CheckIcon className="dshx:mt-0.5 dshx:size-3.5" aria-label="selected" /> : null}
+                          <span className={cn(MENU_CHECK_INDICATOR_CLASS, 'dshx:shrink-0 dshx:self-center')}>{selected ? <MenuCheckGlyph /> : null}</span>
                         </CommandItem>
                       )
                     })}
@@ -485,6 +522,7 @@ export const DestinationBar = (props: {
                       <CommandGroup heading={t('workspaceSegmentStartFrom')}>
                         {(current?.bookmarks ?? []).map(name => (
                           <CommandItem
+                            aria-current={isolated && name === bookmark ? 'true' : undefined}
                             key={name}
                             value={`bookmark ${name}`}
                             onSelect={() => {
@@ -495,7 +533,9 @@ export const DestinationBar = (props: {
                           >
                             <GitBranchIcon className="dshx:size-3.5 dshx:text-muted-foreground" />
                             <span className="dshx:flex-1 dshx:truncate dshx:font-mono! dshx:text-xs">{name}</span>
-                            {isolated && name === bookmark ? <CheckIcon className="dshx:size-3.5" aria-label="selected" /> : null}
+                            <span className={cn(MENU_CHECK_INDICATOR_CLASS, 'dshx:shrink-0 dshx:self-center')}>
+                              {isolated && name === bookmark ? <MenuCheckGlyph /> : null}
+                            </span>
                           </CommandItem>
                         ))}
                       </CommandGroup>
@@ -507,6 +547,7 @@ export const DestinationBar = (props: {
                       <CommandGroup heading={t('workspaceSegmentStartFromRemote')}>
                         {remoteBookmarks.map(name => (
                           <CommandItem
+                            aria-current={isolated && name === bookmark ? 'true' : undefined}
                             key={name}
                             value={`remote ${name}`}
                             keywords={[t('workspaceSegmentRemoteKeyword')]}
@@ -518,7 +559,9 @@ export const DestinationBar = (props: {
                           >
                             <CloudDownloadIcon className="dshx:size-3.5 dshx:text-muted-foreground" />
                             <span className="dshx:flex-1 dshx:truncate dshx:font-mono! dshx:text-xs">{name}</span>
-                            {isolated && name === bookmark ? <CheckIcon className="dshx:size-3.5" aria-label="selected" /> : null}
+                            <span className={cn(MENU_CHECK_INDICATOR_CLASS, 'dshx:shrink-0 dshx:self-center')}>
+                              {isolated && name === bookmark ? <MenuCheckGlyph /> : null}
+                            </span>
                           </CommandItem>
                         ))}
                       </CommandGroup>
@@ -557,7 +600,25 @@ export const DestinationBar = (props: {
             </Button>
           </span>
         ) : null}
-        {toggle.error === null ? null : <span className="dshx:text-xs dshx:text-destructive">{toggle.error}</span>}
+        {/* An alert, so the composer's location chip opens its panel to show it (council round 16 C1). */}
+        {toggle.error === null ? null : (
+          <span role="alert" className="dshx:text-xs dshx:text-destructive">
+            {toggle.error}
+          </span>
+        )}
+        {toggle.error !== null && refusedPath !== undefined ? (
+          <BookmarkConflictAction
+            path={refusedPath}
+            bookmark={lastMove.current?.base}
+            refusal={toggle.error}
+            t={t}
+            onResolved={() => {
+              void queryClient.invalidateQueries({ queryKey: ['jj-integration', 'destination', workspaceId ?? ''] })
+              const again = lastMove.current
+              if (again !== null) move(again)
+            }}
+          />
+        ) : null}
       </div>
     </TooltipProvider>
   )

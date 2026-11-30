@@ -20,6 +20,12 @@ Feature: Chat browser journeys
     When a real thread with one hundred eighty transcript turns is opened
     Then each upward wheel step moves the rows under the reader by the wheel distance
 
+  @scenario:chat.windowed-transcript-touch
+  Scenario: On a phone, dragging a long transcript down pages its older rows
+    Given the isolated plugin composition of "@dshfiles/chat, @dshfiles/session-controller" is booted
+    When a real thread with one hundred eighty transcript turns is opened on a phone
+    Then dragging the transcript down with a finger reaches its first turn
+
   @scenario:chat.find-in-thread
   Scenario: Find in thread reaches a turn the window never mounted and steps through every match
     Given the isolated plugin composition of "@dshfiles/chat, @dshfiles/session-controller, @dshfiles/session-search, @dshfiles/shortcuts" is booted with a one hundred eighty turn transcript
@@ -32,6 +38,21 @@ Feature: Chat browser journeys
     When a Command Code account backed by a local fake provider is added
     And the fake model answers, then answers again at High effort in a fresh workspace
     Then the transcript marks the effort change once
+
+  @scenario:chat.turn-end-holds-reader
+  Scenario: A reader scrolled up keeps their place when the turn ends
+    Given the isolated plugin composition of "@dshfiles/chat, @dshfiles/ai-accounts, @dshfiles/session-controller, @dshfiles/workspace-folder-picker" is booted
+    When a Command Code account backed by a local fake provider is added
+    And the fake model streams a long answer in a fresh workspace while the reader scrolls up 400 px
+    Then the paragraph the reader is on stays where it is when the turn ends
+
+  @scenario:chat.answer-follows-reply
+  Scenario: On a phone, answering a question brings its reply into view
+    Given the isolated plugin composition of "@dshfiles/chat, @dshfiles/ai-accounts, @dshfiles/session-controller, @dshfiles/workspace-folder-picker" is booted
+    When a Command Code account backed by a local fake provider is added
+    And a phone-width thread with history asks a question in a fresh workspace
+    And the question is answered with a tap on its first option
+    Then the reply to the answer ends on screen with no "Back to bottom"
 
   @scenario:session-controller.lean-session-follow
   Scenario: A real Host follow renders history without provider replay blocks in browser frames

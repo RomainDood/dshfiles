@@ -2,13 +2,15 @@
 
 ![Pick a New-thread project](docs/screenshots/new-thread-project-picker.png)
 
-![Thread integration control center](docs/screenshots/thread-workspaces-panel.png)
+![Workspaces page](docs/screenshots/thread-workspaces-panel.png)
 
 ![New thread destination and workspace isolation](docs/screenshots/thread-destination.png)
 
 ![Start a thread workspace from a remote bookmark](docs/screenshots/thread-destination-remote.png)
 
-![Integrate from the end of a turn](docs/screenshots/turn-end-integrate.png)
+![Choose a conflicted bookmark's revision](docs/screenshots/thread-destination-conflict.png)
+
+![Land from the end of a turn](docs/screenshots/turn-end-integrate.png)
 
 ![Choose a project's main branch](docs/screenshots/project-main-branch.png)
 
@@ -54,6 +56,19 @@ A blank thread shows a destination bar above its composer:
   The bookmark must name one revision: an unknown name, an ambiguous prefix or a
   conflicted bookmark is refused before anything is created, so a retry cannot
   leave a second workspace.
+- **Choose <bookmark>'s revision…**: shown beside a conflicted bookmark's
+  refusal. It lists the revisions the bookmark points at, with nothing
+  preselected; **Point <bookmark> at <revision>** runs
+  `jj bookmark set <bookmark> -r <revision>` only after that click, then the
+  refused move runs again. The Host first checks that the bookmark is still
+  conflicted and still holds that revision. The other revisions stay in the
+  repository. Before any later operation, `jj undo` in the project brings the
+  conflict back. The UI automatically retries the refused move, so after that
+  retry inspect `jj op log` and use `jj op revert <bookmark-set-operation-id>`
+  for the explicit bookmark change; do not blindly undo the latest workspace
+  operation or restore the whole repository state. The agent has
+  the same pair: `jj_bookmark_conflict` (read-only) and
+  `jj_resolve_bookmark_conflict` (`confirm: true`, only when the user chose).
 
 A Session's directory is fixed once created, so each change opens a blank
 thread at the new destination. Leaving an unused thread workspace keeps it as
@@ -127,6 +142,11 @@ One control in the conversation header carries the workspace state:
   waiting to rebase, or the shared project checkout when the thread runs beside
   the other threads. It never disappears while the state loads, so the header
   cannot lose the only way to the thread's workspace actions.
+- While the workspace holds described, conflict-free work and no thread in it
+  is busy, the header shows one primary **Land** button beside the control. It
+  opens a confirmation that lists the revisions before anything moves; the
+  menu's **Land on main** opens the same confirmation. With nothing to land, or
+  while landing cannot start, there is no button and the menu says why.
 - Its menu shows the workspace path, what the workspace state is (ready to
   integrate, up to date, behind `main`, conflicted, shared checkout, or blocked),
   **Integrate into the configured bookmark** (main by default), **Open thread workspaces in side panel**, and
@@ -200,17 +220,20 @@ integration control center: each ready workspace row has a bookmark combobox
 Integrate action. The banner's **Integrate all (n)** action uses the configured
 bookmark. The page also has a tab per integration state with live counts, a
 separate lifecycle filter, and compact rows grouped into
-**Conflicts**, **Ready to integrate**, **Blocked**, **Integrating** and
+**Conflicts**, **Ready to integrate**, **Stale**, **Blocked**, **Integrating** and
 **No changes or already integrated**. Empty groups are not rendered at all; their
 counts stay in the filter bar.
 
 Integration state and lifecycle are deliberately separate. Integration state is
 `ready` (described, conflict-free pending revisions and no writing session),
-`blocked` (pending revisions plus one specific unmet prerequisite), `conflicts`,
-`integrating`, `integrated`, `no changes` or `unverified` (the workspace
-directory is gone, or the Host could not verify its sessions). Lifecycle is
-active, waiting for input, idle, finished or missing, and the **Lifecycle**
-filter narrows rows by it without changing the integration classification.
+`stale` (the bookmark moved past that work and no revision was authored for
+`staleAfterDays`, so it is listed on its own tab and left out of Ready and the
+inbox, while its row still lands one workspace at a time), `blocked` (pending
+revisions plus one specific unmet prerequisite), `conflicts`, `integrating`,
+`integrated`, `no changes` or `unverified` (the workspace directory is gone, or
+the Host could not verify its sessions). Lifecycle is active, waiting for input,
+idle, finished or missing, and the **Lifecycle** filter narrows rows by it
+without changing the integration classification.
 
 A workspace that merely sits behind the bookmark has no work to offer: it is
 **No changes** with an advisory "base is N behind main" note, never a blocker.
@@ -337,9 +360,15 @@ instead of restarting it, so a fold that was nearly done still answers and the
 rebase proceeds; only a read that stays unreadable for 45 s refuses with "refresh
 and retry", and by then its work has warmed the next attempt.
 
-Each successful rebase adds a row to the conversation, after the turn it
-followed, with the target bookmark and 12-character tip change ID; a thread that
-keeps working and lands again gets one row per land. The latest row's actions are
+Each successful rebase adds a one-line row to the conversation, after the turn it
+followed: "Landed on main" and how long ago, with the 8-character tip change ID and
+the exact time in its tooltip; a thread that keeps working and lands again gets
+one row per land. A clean land shows no toast: the header's "✓ Landed" (which
+fades in over the count) and this row confirm it, and the confirmation dialog
+hands focus back to the Land that opened it, or to the composer once it landed.
+Only a land that stopped or left a warning reports in a toast, which counts the
+revisions instead of naming their ids. While the header shows Land, the turn-end
+offer keeps its sentence and revision list but not a second Land button. The latest row's actions are
 what `integratedThreadActions` selects: **Settle** alone by default, **Archive**,
 both, or none. Archive acts on that Session only; Settle asks
 `@dshfiles/thread-sidebar`, which owns the settled status, through the cancelable
@@ -347,6 +376,20 @@ both, or none. Archive acts on that Session only; Settle asks
 one writer. Both are disabled while the Session is running. Automatic settling
 and archiving are not a second policy here: "Settle integrated threads" and
 "Archive settled threads" in Settings › Thread sidebar already do it on a delay.
+
+### Fresh Land state
+
+A land answers only once the landed thread's entry in the cached inventory has been
+read again (`RepositoryViews.replaceThread`) and its Ready item retracted, so the
+thread list's refetch on `dshfiles:jj-changed` stops showing "1 to land" and its
+Land at once instead of after the rescan (5.5 s measured before). New work shows
+Land without the one-minute idle poll: the Host watches the operation heads
+(`.jj/repo/op_heads/heads`) of every repository the last scan named
+(`src/repository-watch.ts`, no jj process) and publishes `repositoryChanged` with
+that repository's thread workspaces, at most once a second; each open header,
+turn-end offer and marker of one of those threads reads its status again. A
+git-only repository, or a Host from before the event, keeps the polls. The watch
+is Host code: it takes effect after a DSH restart.
 
 ### In the Inbox
 
@@ -417,9 +460,14 @@ The Jujutsu panel's repository menu (⋮) offers **Clean up thread workspaces…
 Pick how long a workspace must have been unused (1h, 6h or 24h) and which kinds
 to remove: **Empty** (never landed anything) and/or **Already integrated**
 (landed, nothing left above the bookmark, or all of its work is already on
-another bookmark). The dialog previews the list before
+another bookmark). **Stale work** is a separate opt-in group: pending work Land
+calls Stale, i.e. the bookmark moved past it and nobody changed it for
+`staleAfterDays` (7). Selecting it abandons those unlanded revisions, so it is
+never selected by default and the preview names each row before anything is
+removed. The dialog previews the list before
 anything is removed. One confirmation then discards every match exactly as the
-row's own Remove does (never forced) and abandons the empty, undescribed
+row's own Remove does: never forced, except the Stale rows you selected, whose
+unlanded revisions are abandoned. It also abandons the empty, undescribed
 revisions nothing builds on: no working copy, bookmark, tag or revision with
 content or a description descends from them, so no live workspace is rewritten.
 
@@ -506,12 +554,14 @@ the found, stopped, killed and failed counts.
 
 The Host also runs that same job on its own (setting `autoCleanup`, on by
 default): every `intervalMinutes` (60) it cleans the repositories used recently
-of the selected `kinds` (`empty` and `integrated`; `untracked` is opt-in) unused
-for `olderThanHours` (24). The first run waits five minutes after the Host
+of the selected `kinds` (`empty` and `integrated`; `untracked` and `stale` are
+opt-in) unused for `olderThanHours` (24). The first run waits five minutes after
+the Host
 starts, a run is skipped while any cleanup job is queued or running, and
 disposing the plugin cancels the next run. It uses the same qualifiers as the
-button, so a workspace with unlanded revisions, a working, waiting or unreadable
-Session, or a queued integration is always kept. Each run lands in the cleanup
+button, so a workspace with recent unlanded revisions, a working, waiting or
+unreadable Session, or a queued integration is always kept. Each run lands in
+the cleanup
 trail (`jj_thread_cleanup_jobs` marks it `automatic`) and in the activity
 timeline as `workspace.cleaned` — routine when nothing was removed, with the
 skip counts (`Skipped 41: 29 activity-unknown, 12 has-work.`) as its detail — or
@@ -723,6 +773,7 @@ the subagent is idle), or any rebase that keeps the revisions' ancestry — the 
 | `isolateByDefault`                    | `false`   | Initial state of the new-thread workspace toggle; `all` scope forces isolation on by default.                                                                                     |
 | `bookmark`                            | `main`    | Fallback main branch for a project without its own; see [Main branch per project](#main-branch-per-project).                                                                      |
 | `repositoryBookmarks`                 | empty     | `{ repository, bookmark }` per project, set in Settings › Projects; wins over `dsh.project.json` and origin's default branch.                                                     |
+| `staleAfterDays`                      | `7`       | Pending work the bookmark moved past and nobody changed for this many days is Stale: out of Ready and the inbox, still landable one row at a time. `0` disables.                  |
 | `threadsDirectory`                    | empty     | Parent for thread workspaces; empty uses `<repository>-threads`.                                                                                                                  |
 | `askAgentToFixLanding`                | `true`    | Hand Rebase problems back to the thread's agent.                                                                                                                                  |
 | `syncWorkspaceAfterLand`              | `default` | Workspace brought onto the bookmark after Rebase (`dshx checkout sync`); empty disables it.                                                                                       |

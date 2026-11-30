@@ -42,9 +42,10 @@ const MAX_WORKSPACES_PER_READ = 128
 /** Workspace scan results kept by working-copy and target commits: a few per thread workspace across recent lands. */
 const MAX_WORKSPACE_HALVES_ENTRIES = 512
 
-const REVISION_TEMPLATE = 'change_id ++ "\\t" ++ commit_id ++ "\\t" ++ conflict ++ "\\t" ++ description.first_line() ++ "\\n"'
+const REVISION_TEMPLATE =
+  'change_id ++ "\\t" ++ commit_id ++ "\\t" ++ conflict ++ "\\t" ++ author.timestamp().format("%s") ++ "\\t" ++ description.first_line() ++ "\\n"'
 const LAND_REVISION_TEMPLATE =
-  'change_id.short(12) ++ "\\t" ++ commit_id ++ "\\t" ++ conflict ++ "\\t" ++ empty ++ "\\t" ++ current_working_copy ++ "\\t" ++ description.first_line() ++ "\\n"'
+  'change_id.short(12) ++ "\\t" ++ commit_id ++ "\\t" ++ conflict ++ "\\t" ++ empty ++ "\\t" ++ current_working_copy ++ "\\t" ++ author.timestamp().format("%s") ++ "\\t" ++ description.first_line() ++ "\\n"'
 const MAX_CONFLICT_FILES = 50
 /** How far behind the bookmark a workspace is read; the count is displayed, so an exact value past this is noise. */
 const MAX_BEHIND_REVISIONS = 1_000
@@ -189,10 +190,11 @@ const classifyWorkspaceRevisions = (
 const parseRevisionLines = (revisionLines: readonly string[]): Effect.Effect<readonly ThreadRevision[], JjFailed> => {
   const revisions: ThreadRevision[] = []
   for (const line of revisionLines) {
-    const [changeId = '', commitId = '', conflict = '', ...description] = line.split('\t')
-    if (changeId.length === 0 || !isCommitId(commitId) || (conflict !== 'true' && conflict !== 'false'))
+    const [changeId = '', commitId = '', conflict = '', authoredAt = '', ...description] = line.split('\t')
+    const at = parseAuthoredAt(authoredAt)
+    if (changeId.length === 0 || !isCommitId(commitId) || (conflict !== 'true' && conflict !== 'false') || at === undefined)
       return Effect.fail(jjFailed('JJ returned incomplete revision metadata; refusing to continue.'))
-    revisions.push({ changeId, commitId, conflict: conflict === 'true', description: description.join('\t').trim() })
+    revisions.push({ changeId, commitId, conflict: conflict === 'true', description: description.join('\t').trim(), at })
   }
   return Effect.succeed(revisions)
 }
@@ -207,14 +209,21 @@ interface LandRevision {
 
 const isFlag = (value: string): boolean => value === 'true' || value === 'false'
 
+/** An epoch-seconds field: jj prints author time as a number of seconds. */
+const parseAuthoredAt = (value: string): number | undefined => {
+  const seconds = Number(value)
+  return Number.isSafeInteger(seconds) ? seconds * 1_000 : undefined
+}
+
 const parseLandRevisions = (stdout: string): Effect.Effect<readonly LandRevision[], JjFailed> => {
   const revisions: LandRevision[] = []
   for (const line of lines(stdout)) {
-    const [changeId = '', commitId = '', conflict = '', empty = '', currentWorkingCopy = '', ...description] = line.split('\t')
-    if (changeId.length === 0 || !isCommitId(commitId) || !isFlag(conflict) || !isFlag(empty) || !isFlag(currentWorkingCopy))
+    const [changeId = '', commitId = '', conflict = '', empty = '', currentWorkingCopy = '', authoredAt = '', ...description] = line.split('\t')
+    const at = parseAuthoredAt(authoredAt)
+    if (changeId.length === 0 || !isCommitId(commitId) || !isFlag(conflict) || !isFlag(empty) || !isFlag(currentWorkingCopy) || at === undefined)
       return Effect.fail(jjFailed('JJ returned incomplete landing metadata; refusing to continue.'))
     revisions.push({
-      revision: { changeId, commitId, conflict: conflict === 'true', description: description.join('\t').trim() },
+      revision: { changeId, commitId, conflict: conflict === 'true', description: description.join('\t').trim(), at },
       empty: empty === 'true',
       currentWorkingCopy: currentWorkingCopy === 'true',
     })
@@ -327,6 +336,15 @@ const conflictedBookmark = (name: string, targets: readonly { readonly commitId:
       ),
       `Or: ${destinationRecovery}`,
     ].join(' '),
+  })
+
+const bookmarkNoLongerConflicted = (name: string) =>
+  new DestinationRejected({
+    detail: `The bookmark "${name}" is no longer conflicted, so it was left where it is. Retry creating the workspace.`,
+  })
+const notABookmarkTarget = (name: string, targets: readonly string[]) =>
+  new DestinationRejected({
+    detail: `That revision is not one the bookmark "${name}" points at, so it was left where it is. Choose one of ${targets.join(', ')}.`,
   })
 
 /** jj's own words for a name or prefix with several targets, and for text that names nothing. */
@@ -938,21 +956,64 @@ const make = Effect.gen(function* () {
    * is what jj then gets, so what was checked is what is used. Reads through `run`, not `jj`, to tell a destination
    * that names nothing or several revisions from jj itself failing.
    */
+  /** Every revision a local bookmark points at, with full commit ids: one when it is resolved, several when conflicted. */
+  const bookmarkTargets = Effect.fnUntraced(function* (repoRoot: string, name: string) {
+    const targets = yield* run(
+      ['--ignore-working-copy', 'log', '--no-graph', '-r', bookmarkRevset(name), '-T', 'commit_id ++ " " ++ description.first_line() ++ "\\n"'],
+      repoRoot,
+    )
+    if (targets.exitCode !== 0) return []
+    return lines(targets.stdout).flatMap(line => {
+      const [commitId = '', ...summary] = line.split(' ')
+      return isCommitId(commitId) ? [{ commitId, summary: summary.join(' ').slice(0, 80) }] : []
+    })
+  })
+
+  const bookmarkConflict = Effect.fn('thread workspaces bookmark conflict')(function* (input: { readonly repoRoot: string; readonly bookmark: string }) {
+    const targets = yield* bookmarkTargets(input.repoRoot, input.bookmark)
+    return { bookmark: input.bookmark, targets: targets.length > 1 ? targets : [] }
+  })
+
+  /**
+   * Point a conflicted bookmark at one of the revisions it holds. The choice is checked again under the repository
+   * lock: a bookmark resolved meanwhile, or a revision it no longer holds, is refused instead of moved.
+   */
+  const resolveBookmarkConflict = Effect.fn('thread workspaces resolve bookmark conflict')(function* (input: {
+    readonly repoRoot: string
+    readonly bookmark: string
+    readonly commitId: string
+  }) {
+    return yield* locks.withRepo(input.repoRoot)(
+      Effect.gen(function* () {
+        const targets = yield* bookmarkTargets(input.repoRoot, input.bookmark)
+        if (targets.length < 2) return yield* bookmarkNoLongerConflicted(input.bookmark)
+        if (!targets.some(target => target.commitId === input.commitId))
+          return yield* notABookmarkTarget(
+            input.bookmark,
+            targets.map(target => target.commitId.slice(0, 12)),
+          )
+        const moved = yield* run(['bookmark', 'set', input.bookmark, '-r', input.commitId], input.repoRoot)
+        if (moved.exitCode !== 0)
+          return yield* jjFailed(
+            `Could not point "${input.bookmark}" at ${input.commitId.slice(0, 12)}: ${moved.stderr.trim().slice(0, 400)} Run \`jj bookmark set ${input.bookmark} -r ${input.commitId.slice(0, 12)}\` in the project to see the full error.`,
+          )
+        return { bookmark: input.bookmark, commitId: input.commitId }
+      }),
+    )
+  })
+
   const resolveDestination = Effect.fnUntraced(function* (repoRoot: string, target: string, revset: string = target) {
     if (revset.startsWith('-')) return yield* unknownDestination(target)
     const output = yield* run(['--ignore-working-copy', 'log', '--no-graph', '-n', '2', '-r', revset, '-T', 'commit_id ++ "\\n"'], repoRoot)
     if (output.exitCode !== 0) {
       const conflicted = CONFLICTED_BOOKMARK.exec(output.stderr)?.[1]
       if (conflicted !== undefined) {
-        const targets = yield* run(
-          ['--ignore-working-copy', 'log', '--no-graph', '-r', bookmarkRevset(conflicted), '-T', 'commit_id ++ " " ++ description.first_line() ++ "\\n"'],
-          repoRoot,
-        )
-        const candidates = lines(targets.stdout).flatMap(line => {
-          const [commitId = '', ...summary] = line.split(' ')
-          return isCommitId(commitId) ? [{ commitId: commitId.slice(0, 12), summary: summary.join(' ').slice(0, 80) }] : []
-        })
-        if (targets.exitCode === 0 && candidates.length > 1) return yield* conflictedBookmark(conflicted, candidates)
+        const candidates = yield* bookmarkTargets(repoRoot, conflicted)
+        if (candidates.length > 1)
+          return yield* conflictedBookmark(
+            conflicted,
+            candidates.map(candidate => ({ ...candidate, commitId: candidate.commitId.slice(0, 12) })),
+          )
       }
       if (AMBIGUOUS_REVISION.test(output.stderr)) return yield* ambiguousDestination(target)
       if (UNKNOWN_REVISION.test(output.stderr)) return yield* unknownDestination(target)
@@ -1983,6 +2044,8 @@ const make = Effect.gen(function* () {
     untrackedEntries,
     removeUntrackedEntry,
     bookmarks,
+    bookmarkConflict,
+    resolveBookmarkConflict,
     remoteBookmarks,
     workingCopyCommitId,
     snapshotFiles,

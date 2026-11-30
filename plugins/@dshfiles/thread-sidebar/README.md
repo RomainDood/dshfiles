@@ -1,8 +1,10 @@
 # Thread Sidebar
 
+![One header menu combines thread actions and native actions such as Copy Session as Markdown and Download session log](docs/screenshots/session-header-actions.png)
+
 ![All threads grouped by status: line 1 is the thread (status glyph, title, time), line 2 is where it runs (project mark and name, a branch icon for its own workspace with one state word such as "1 to land"), and a working row says what it does now ("Running sleep 1800 · 1m 15s")](docs/screenshots/status-grouped-thread-list.png)
 
-![Group by project, one click from the Filter menu: each section shows the project mark, name and count](docs/screenshots/group-by-project.png)
+![Group by project, one click from the Filter panel: each section shows the project mark, name and count](docs/screenshots/group-by-project.png)
 
 ![The rail of destinations beside the thread list: the default Sidebar pane](docs/screenshots/destination-rail.png)
 
@@ -10,13 +12,15 @@
 
 ![Copy DSH URL for agents and Pair a phone in the rail's DSH actions, directly above Settings](docs/screenshots/rail-actions.png)
 
-![Above the first row: one search field, the project picker and one Filter menu (presets, Group by project, Group, Status, Source, Board, settings); a changed filter marks the preset edited and offers Save changes](docs/screenshots/list-filter-menu.png)
+![Above the first row: one search field, the project picker and one Filter panel beside the list (presets, Status, Source, Group by, Board, settings, Reset); a changed filter marks the preset edited and offers Save changes](docs/screenshots/list-filter-menu.png)
 
-![Filter presets: the Filter button names the active preset, and the menu's Presets section switches between them in one click](docs/screenshots/filter-presets.png)
+![Filter presets: the Filter button names the active preset, and the panel's Presets section switches between them in one click](docs/screenshots/filter-presets.png)
 
 ![On a phone the rail becomes a bottom tab bar; More lists the other destinations](docs/screenshots/phone-tab-bar.png)
 
 ![On a phone the stage is a stack: a top bar names the thread or page, Back (or a swipe from the left edge) returns to the list it came from, and inside a thread the tab bar steps aside](docs/screenshots/phone-stack-navigation.png)
+
+![With phoneNavigation set to drawer, the thread stays on screen and the thread list slides in from the left over a dimmed thread, with New thread, Inbox, Land and More at its top](docs/screenshots/phone-drawer-navigation.png)
 
 ![On a touch screen each thread row has a ⋯ button that opens its actions menu as a bottom sheet](docs/screenshots/touch-row-menu.png)
 
@@ -32,7 +36,7 @@
 ![Thread navigation icons and a pinned More menu in the collapsed sidebar](docs/screenshots/collapsed-sidebar-navigation.png)
 
 ![Thread sidebar list, with the thread board page open beside it](docs/screenshots/thread-classification.png)
-![Inbox › Waiting threads: one row per thread waiting on your answer, approval or review](docs/screenshots/waiting-threads-page.png)
+![Waiting threads: one row per thread waiting on your answer, approval or review](docs/screenshots/waiting-threads-page.png)
 ![Manage saved views with Inactive and Interrupted filters](docs/screenshots/thread-list-views.png)
 ![Synthetic saved view retained after reload over HTTP LAN access](docs/screenshots/saved-view-http-lan.png)
 ![Start a chat directly from an expanded or collapsed project header](docs/screenshots/project-header-chat.png)
@@ -62,9 +66,10 @@ their live running state, while date, project, and flat views group them
 alongside local threads. Enable **Show remote threads in a separate group** in
 **Thread list settings** to restore a standalone Remote section; in status views its
 header joins the saved `sectionOrder` and can be reordered like local sections.
-Remote runtime status does not include pinned, parked, settled, archived, or
-attention state, so integrated remote sessions only participate in
-Active/Inactive status grouping.
+Remote runtime status carries pinned, archived, and attention state for the runtime's own threads: an
+integrated remote session joins Active/Inactive from its live running state, and once its runtime reports it
+archived, its row moves to the Archived section. The row's menu and hover strip archive and restore it through
+multi-host on the runtime that owns it; pin, rename, and the rest stay local to that runtime.
 A local status section with no rows folds away and keeps its saved slot while the
 shown ones reorder around it. The project picker scopes rows to one workspace or
 unassigned sessions.
@@ -73,6 +78,8 @@ The reusable board page is **Thread Sidebar: Board** (Threads › Board in the r
 
 **Multi-model fan-out.** The model picker's shift-click gesture opens this dialog with its models preselected
 (`@dshfiles/thread-sidebar/fan-out-request`). `thread_fan_out` creates two to six independent threads for one prompt. Each thread is created blank, assigned its requested provider/model (and optional reasoning effort), titled `<prompt prefix> · <model>`, then receives the prompt. Creations run at concurrency two; each result reports its thread ID or failure without cancelling sibling work. With jj-integration isolation enabled, every thread is created in its own workspace.
+
+**Working activity.** Thread rows retain their live step and elapsed time, and working tabs retain their status indicator. The conversation header no longer repeats the spinner, step or timer.
 
 **Status grouping (default).** **All threads** groups rows by the ADE status vocabulary (plan `docs/ade-ux` §4.3,
 §4.7; `src/thread-status.ts`): **Pinned** on top, then **Needs you**, **Working**, **Ready**, **Idle** and **Done**.
@@ -93,8 +100,8 @@ hover-action strip opens to the left of that verb and never over it, so the visi
 group header offers **Resume all**: every row whose verb is Resume moves at once (three requests at a time), whether it
 stopped on a usage limit, on an interrupted turn or on a provider's own resumable item, and a mixed group still reports
 one combined result.
-Subagents stay nested one level under their parent and roll up into it ("2 subagents need you", "waiting on 1
-subagent"), so a parent never looks finished while a child waits or failed. **Group › Arrange manually** brings back
+Subagents stay nested one level under their parent and roll up into it ("2 subagents need you", "2 working · 1
+failed"), so a parent never looks finished while a child waits or failed. **Group › Arrange manually** brings back
 the drag-to-arrange sections below; a saved view keeps whatever grouping it was saved with, so only a new profile
 starts on the status list. The row uses `StatusGlyph` rather than the whole `EntityRow`: the list row is also a
 native drag source, a context-menu trigger, an inline rename field and a hover-action strip, which `EntityRow` does
@@ -150,13 +157,41 @@ the pages and the DSH actions below. It comes back from Customize sidebar › **
 **Sidebar: show the row under the list** (`showFooter`). Its entries stay mounted without tooltips.
 
 **DSH actions on the rail (b:kgcc).** A small group at the bottom of the rail, directly above Settings (below the
-folders and + New folder), expanded and collapsed alike: **Restart DSH** (only while the supervisor offers a restart;
-amber with a slow pulse while updates or a restart wait, its tooltip then names them), a pending **page reload** (amber;
+folders and + New folder), expanded and collapsed alike: a pending **page reload** (amber;
 opens the list of updated plugins), **Copy DSH URL for agents** (the tooltip says Copied) and **Pair a phone** (only
 with phone-pairing; opens the pairing dialog). Each has a tooltip and an accessible name. They are actions, not
 folders, so the folder model never lists them. On a phone they are rows of a **DSH** section at the end of the More
 tab. ⌘K keeps all of them. Customize sidebar › **Show DSH actions on the rail** (`showRailActions`, on by default)
 turned off puts them back in the row under the list, which a pending restart or page reload then shows.
+
+**One restart control.** Restart is the status strip's item: it shows what waits ("Restart pending · 2 plugins", the
+plugins named in plain words), offers **Restart DSH** and **Restart when idle** where the launcher can restart DSH, and
+otherwise says what to do (stop DSH in its terminal, start it again). The same seat shows the **Update DSH** notice
+while no restart waits, so update-then-restart is one item, not two. Customize sidebar › **Show Restart DSH on the
+rail** (`showRailRestart`, off by default) adds a Restart button to the rail's DSH actions (only while the supervisor
+offers a restart; amber with a slow pulse while updates or a restart wait); the strip then draws no restart item.
+
+**Palette rows.** The sidebar files one row per page ("Observe › Usage"; a page named like its destination is just
+"Inbox"), a "Go to" row for each destination that is more than one page, and its verbs (Toggle sidebar, Focus
+composer, Customize sidebar, Restart DSH, Pair a phone, Copy DSH URL) in the command group. It lists one row for the left-sidebar toggle (its own, not the built-in command beside it), and none per folder and panel: filing a panel in a folder is the
+folder's own **Add panel** and each row's menu (`src/sidebar-palette-rows.ts`).
+
+**Failed threads, one read.** `@dshfiles/thread-sidebar/failed-turns-client` is a dshx module: `useFailedTurns()` reads
+the Host's failed-turn record (re-read on every attention change) and `useFailedThreadIds(views)` /
+`FailedThreadsModel.ids` add the unread failed finish an older Host can only report. A surface that marks a failed
+thread imports it instead of restating the read and its cache times.
+
+**One Inbox.** The Inbox destination and its page share one name; "Needs you" is the view inside the page. The
+sidebar's own per-thread page (Waiting threads) groups the same inbox items by thread, so it is `unlisted`: the Inbox
+list does not offer it as a second row, the rail and the phone tab open the Inbox page at once, and the palette and the
+New tab page still open Waiting threads (it can also be filed in any folder). A page glyph that draws a count over its
+icon (the Inbox count) shows it at the trailing edge of its list row instead, clear of the label.
+
+**Developer pages.** A page for people who write plugins declares `group: 'developer'` in its destination section
+(Component gallery and Plugin guide do). Such a page is never listed among a destination's own pages: it sits in a
+labelled **Developer** group at the end of the Settings list, whatever destination its plugin named. Customize sidebar ›
+**Show developer pages in Settings** (`showDeveloperPages`, on by default) hides the group; the command palette and the
+New tab page still open those pages. A page a person filed in a folder of their own stays where they put it.
 
 **Rail and destinations.** The left column is a labelled rail of eight destinations (plan
 `docs/ade-ux` §4.2): Threads, Inbox, Land, Work, Agents, Observe, Knowledge and Settings. Threads shows this thread
@@ -226,6 +261,25 @@ Pushing a thread or page over the list, and Back, slide through a View Transitio
 the kit stylesheet); without the API or with reduced motion they are instant. A turn that finishes while a page or the
 full-screen list covers the thread is not "watched": it stays in the Inbox until the thread is opened.
 
+**Drawer navigation.** Settings › Thread sidebar › `phoneNavigation` picks the phone model: `stack` (the default,
+above) or `drawer`, the model of stock DSH and the ChatGPT and Claude apps. In drawer mode the thread stays on screen and
+there is no tab bar: the top bar's leading control is **Show threads** instead of Back (a thread opened from a page on
+the stage, such as an Inbox item's Open, puts a Back chevron to that page before it; Android's back gesture follows it
+too), and it, or a rightward drag anywhere on the stage, opens the Threads list as a drawer, `min(85vw, 360px)` wide,
+over a scrim that dims the thread. The drag need not start at the edge, as in the ChatGPT and Claude Android apps:
+Android's gesture navigation and Chrome's back swipe take the screen's left edge first. It locks to an axis (mostly
+vertical travel scrolls) and leaves alone thread rows, dialogs, menus, horizontal scrollers, fields, the composer,
+sliders, canvases, editors, a text selection and anything marked `data-drawer-swipe="off"`. The drawer follows the finger and snaps open or closed on release: past half way, or
+any flick of 0.4px/ms or more in its direction. Its header holds Hide threads and New thread; Inbox, Land and More sit
+above the threads, and More (every other destination and your folders) and the lists opened from it show inside the
+drawer with Back, so every destination stays reachable. Picking a thread or a page switches the stage and closes the
+drawer; the scrim, a leftward swipe on the drawer, Escape and Android's back gesture close it too (it is one phone-history
+level, two inside More). A page load starts with it closed. The list mounts on the first edge touch or stage swipe, the
+button, a thread link or idle time, then stays laid out but hidden, so opening it is a transform, not a fresh layout. Reduced motion drops
+the slide. Agents switch the model with `settings_set` on the `thread-sidebar` namespace; the drawer's open state is
+presentation only. In a Safari tab iOS keeps the left edge for its own history swipe; a drag from further in, and the
+button, still open it.
+
 **Navigation counter.** Each destination or section open (rail, tab bar, list, palette, moved-to) adds one to a private
 counter in this Host's runtime folder: ids and counts only, never a thread or its content. Agents read it with
 `shell_navigation_counts`; `shell_navigation_reset` clears it only with `confirm: true`.
@@ -264,7 +318,7 @@ activate it. Draft text uses the existing per-Session composer storage, includin
 page-reload restoration in the same browser origin; it is not synced between
 devices or between localhost and LAN addresses. No separate project text cache is
 introduced. Workspace isolation and error feedback remain with the existing
-creation flow. Unassigned, remote and unavailable project groups, and date/status
+creation flow. No project, remote and unavailable project groups, and date/status
 groups, have no **+**.
 
 The draft lifecycle uses the paired owned `session-controller`, `workspace-nav`
@@ -296,6 +350,17 @@ workspace to archive. This does not establish cross-device draft sync or
 arbitrary plugin compatibility. New profile rows require user-controlled
 activation/restart; merely building an isolated worktree does not update the GUI.
 
+**Empty drafts.** A thread folds into **Empty drafts** only on positive evidence:
+no title, not running, and a prompted-turn count of 0 from the Host (jj-integration's
+`promptedTurnCount` list projection; without it no thread is a draft). A row whose
+projections have not arrived (a reconnect, a failed list pull) stays where it was.
+**Clean up empty drafts** is offered only while the list is loaded and DSH is
+online. It asks first: the dialog names up to five drafts with their age, each id
+is re-checked when you confirm (a draft prompted since is skipped), and the toast
+offers **Undo**, which unarchives them. A thread workspace that held nothing but
+drafts is removed and does not come back with Undo; jj-integration still refuses
+one with edits or unlanded revisions.
+
 **Moving a row between sections.** Drag a thread row onto another section header
 (or anywhere inside that section) to put it there; while a row is in flight every
 section shows, including the empty ones, and the target highlights. The section
@@ -308,12 +373,14 @@ threshold, so a drop there records `idleSectionOverrides` (with its instant) and
 keeps the row in that section until the thread's next turn; Archived keeps the
 thread's other statuses, so restoring brings it back where it was. Pin, settle
 and archive keep their usual refusals (a running thread cannot be parked, settled
-or archived), and every move honors Apply actions to child threads. The row
-context menu's Move to group submenu performs the same moves from the keyboard.
+or archived), and every move honors Apply actions to child threads. A remote row
+follows the same plan, except that its archive and restore run on the runtime
+owning it (its Host-only pin is the one verb it never applies). The row context
+menu's Move to group submenu performs the same moves from the keyboard.
 
 **The thread board page.** The sidebar only ever shows the list; the board is a
 full-width page opened from the thread board row in the sidebar's panel list (or
-the "Thread board" command in the palette). It renders the same thread rows with
+the "Threads › Board" row in the palette, which also answers to "thread board" and "kanban"). It renders the same thread rows with
 each section as a column: it defaults to the six status lanes (including empty
 ones), and can also group its columns by project, date, or no grouping. The board
 shows only columns: the list's Interrupted, Needs resume, Usage limit and attention
@@ -335,7 +402,7 @@ range without opening, Home/End jump to the ends of the list, and Ctrl/Cmd+A
 selects every visible row. Shift+click and Ctrl/Cmd+click do the same from the
 pointer, ←/→ fold the containing group section or the row's subagent children,
 and Escape or a plain click clears the selection. A selected row paints in the
-info tone, and an "N selected" bar above the list offers Pin, Settle, Archive
+info tone, and an "N selected" bar above the list offers Pin, Done, Archive
 and Clear. Rows read their selected state from a small store on the shared row
 actions (`src/thread-multi-selection.ts`), so a toggle re-renders only the rows
 whose state changed; nothing writes the rendered rows' attributes.
@@ -348,6 +415,83 @@ settle and mute write one preference update for the batch, pin and archive call
 the Host once per row, archive refuses while a selected thread is running, and
 every verb honors the Apply actions to child threads preference. Archive keeps
 its undo notice and clears the selection when it succeeds.
+
+<a name="branching-and-ownership"></a>
+
+**Branching and ownership ([#168](https://github.com/astahmer/dshfiles/issues/168)).**
+On DSH 0.2.2-rc.2, the chat reply's **Branch** action cuts at that reply's
+[turn end](../chat/src/native/chat/TurnTailNodeView.tsx#L60-L67); the native
+Workspace menu also has a [fork action](../workspace-nav/src/native/session-actions/context-menus.tsx#L51-L54).
+Both use `session/fork`. The sidebar has no Branch row action; `thread_fork`
+is the existing Agent tool (latest completed turn by default, or an explicit
+cut). A new ordinary fork has a new Session ID and a seeded prefix, but no
+`parentSession` or durable source ID. The sidebar's archive cascade does not
+target this root. It passes the **Main threads** filter, but [Done's preset
+filters](src/thread-view-preferences.ts#L76-L83) and other view rules still
+decide visibility. In particular, [Not running](src/thread-view.ts#L143-L163)
+does not select settled, archived, or muted threads; the **Done** group in
+**All threads** is a separate status grouping. A fork can still share the
+source's cwd and Workspace. A separate conversation is not a separate checkout.
+
+A **historical fork** can have `parentSession` without `origin: subagent`.
+DSH treats that ID as history, but the sidebar still uses raw parent IDs in
+its [action target expansion](src/thread-children.ts#L36-L64), [workspace
+attribution and nesting](src/organization.ts#L461-L509), [attention
+filter](src/organization.ts#L304-L306), and [child auto-settle scan](src/auto-settle-scan.ts#L66-L94).
+With **Apply actions to child threads** on, sidebar archive makes a native
+archive call for each selected descendant, including a listed historical fork.
+Off, it calls only the selected row; this does not unnest children. The native
+archive endpoint archives one ID, and `thread_archive` calls it once rather than
+applying the UI cascade. A cross-project historical fork can already look like
+a root while remaining a cascade target; browser nesting is not the authority.
+**Parent thread unavailable** is an orphan group, not an independent root; it
+still has its original parent ID.
+
+A **subagent**, including one that was seeded from a fork, is not an ordinary
+fork. Native archive admission still blocks it under an archived ancestor
+with the cascade preference off, and continuation and panel reads still require
+its [parent-bound address and child-owned descriptor](../session-controller/src/native/history.ts#L179-L224).
+The [header switcher](src/subagent-provenance/SubagentHeaderLineage.tsx#L778-L799)
+reads that address or the parent's subagent catalog. The sidebar's
+[Referenced by](src/thread-references.ts#L56-L66) reads stored parent IDs with
+an `origin` check, so it can show historical forks but cannot reconstruct the
+source of a new native fork. Neither the inherited prefix nor a display label
+is authority to make a child into a root.
+
+A sidebar **Branch** that creates a new ordinary root and remembers its
+origin is an owned feature, not a native parent transfer. It can use the
+[existing fork path](../session-controller/src/native/commands.ts#L275-L364)
+and a [Host-owned storage domain](src/subscriptions-store.ts#L94-L117) for
+its own provenance. A write after a successful RPC alone is insufficient:
+the child ID is allocated inside the fork, and the fork can publish a child
+before Workspace attachment or the reply succeeds. An inert fixture against
+the pinned command reproduced an attachment failure after publication; retrying
+the same request generated a different child ID. A retry-safe route is to
+reserve the child ID and source/cut under an explicit operation key before
+creation, pass that ID to the producer, and inspect that same ID on retry.
+An incomplete attachment must not cause a second fork or be reported as a
+completed attachment. Both the row and the Agent tool would use this one Host
+verb, without fallback to the older fork RPC. Recheck that the source is local,
+readable, unarchived, and an eligible ordinary Session at the write boundary;
+do not silently migrate or revive a log. Show origin only from the owned
+record and give a safe fallback when the source is no longer readable. This
+flow is not shipped yet.
+
+A second owned change could treat the recorded parent of a positively identified
+historical ordinary fork as provenance, not as a sidebar action or grouping
+edge. That requires the same policy in list, view filters, archive, attention,
+and child auto-settle; don't erase the header or borrow the orphan policy. It
+would not change subagent continuation or Workspace ownership.
+
+A real managed child cannot be promoted by hiding its parent in the browser.
+The existing [Continue in workspace](../session-controller/src/continuation-host.ts#L13-L25)
+path creates a different Session, and the sidebar's **Continue in project**
+and `thread_continue_in` also try to settle the source. Workspace cleanup
+considers actual [memberships and activity](../jj-integration/src/workspace-cleanup.ts#L45-L79),
+not sidebar nesting; a quiet unarchived fork does not by itself keep a shared
+folder from all cleanup modes. The [Host gap ledger](../../../plans/dsh-host-gaps.md#the-ledger)
+covers native ownership transfer and unrecorded native provenance, not the
+owned Branch action.
 
 **Project attribution.** A thread workspace is attributed to its owning
 repository. Its folder comes from the VCS providers (jj-integration,
@@ -376,10 +520,23 @@ when enabled, the Host checks the same idle threshold on the configured scan
 interval (`src/auto-settle-host.ts`, first scan 30 s after boot, again at once
 when the policy settings change) and writes `settledSessionIds`, so threads
 settle with no browser open. It skips running, blank, archived, pinned, parked,
-already-settled, excluded-session, excluded-project, waiting-for-an-answer and
-still-running-descendant entries. The same scan settles rebased threads once
-`rebasedThreadSettleDelay` passes, reading jj-integration's thread workspaces
-through its Host API.
+already-settled, excluded-session, excluded-project, waiting-for-an-answer, a
+thread waiting for its resume after a restart or a crash, and any entry whose
+subagent tree still works (a running turn, a pending answer or a running
+background job below it), plus every thread holding an active reminder. The same scan settles rebased threads once `rebasedThreadSettleDelay`
+passes, reading jj-integration's thread workspaces through its Host API.
+
+**A lead never loses a thread.** No trigger (idle, rebased, subagent or another
+plugin's request) settles a thread while it, or a thread under it, has an
+`active` goal, a last turn that ended with an error (a usage limit, a provider
+failure), revisions in its jj workspace not landed yet, or a pending question.
+The last scan lists each thread it kept with that reason (`kept <id>: its goal
+is still active`), and `requestSettle` reports it as the skip reason
+(`active-goal`, `failed-turn`, `unlanded`, `pending-question`). The failed-turn
+hold is read from this Host's own event stream, so a failure from before a
+restart is only covered by the goal and unlanded holds. Subscribers of a thread
+that is settled automatically get one notice with the trigger and the
+`thread_unsettle` call that brings it back.
 
 **Finished subagents settle on their own.** Independently of the idle switch, the
 same Host scan settles a subagent thread (one with a parent) that stayed idle for
@@ -413,6 +570,20 @@ reported per id), writes the settled status once, and lists the settle with its
 source and reason in `thread_auto_settle_status`. Callers that run without the
 sidebar treat `isApiOwnerMissing(error)` as "nothing settles".
 
+**Reminders always wake their thread.** A settled or archived thread would
+drop the reminder aimed at it: the settle gate rejects the step, and the Schedule
+service refuses an archived target. So a thread with any active reminder is never
+settled — however far out its next occurrence is, the same effect as the
+per-thread auto-settle override a right-click menu sets — and the Host's separate
+wake pass (`src/reminder-wake-host.ts`, once a
+minute after boot) lifts the status one interval before the reminder is due:
+settled becomes unsettled, archived is restored, and a missed occurrence is
+delivered at once through the service's run-now, which does not consume a
+recurring rule: a Host restart can deliver that same missed occurrence once
+more. The settle gate is the second line: a schedule-sourced step that still
+finds a settled owner lifts it and runs, instead of the loop ending blocked.
+`remindersWakeEnabled` (default on) switches the whole behavior off.
+
 Settled exists because auto-archive used to push idle threads into the native
 archived state, and native navigation drops an archived Session from the main
 view right after it opens, so clicking an idle thread fought that cleanup.
@@ -421,7 +592,8 @@ The Host no-wake gate (`src/settled-gate.ts`) walks the subagent lineage through
 live agents' headers plus the child's recorded `parentSession`, so a settled
 grandparent whose intermediate subagent is no longer live is not detected; the
 client refuses to settle a thread with a running descendant, which covers the
-case that matters. Every preference decoder field needs the same default as the
+case that matters. A reminder's own step is the one wake a settled status does
+not refuse. Every preference decoder field needs the same default as the
 Host schema: Schemastery drops a null-valued union field from its resolved
 output, and one field without a default once made the strict decoder reject
 every Host document, silently falling back to browser storage.
@@ -462,20 +634,60 @@ and keeps the rest for Back and Forward.
 
 ![An acknowledged recent idle thread remains in the date-grouped Done view.](docs/screenshots/thread-list-views-done.png)
 
-**Filter presets** (b:xpvk). The saved views are the Filter menu's presets: its
+**The Filters panel** (round nine, refined in rounds 28 to 33). The Filter
+button opens one panel beside the list, not a menu of submenus: every value
+shows where it sits and applies at once, so the rows it filters stay in view,
+and a polite live region says each change once with the count it leads to
+("Unread on, 5 threads shown"), and a count change of its own without a verb.
+It opens on the preset in force; closed, the button names the preset in full,
+and while filters are on a desktop draws their count in the funnel's place, a
+16px badge before the name (`2 All threads`, named "Filter: All threads, 2
+filters on", which is also its tooltip); a phone reads `Filters 2`, the word in
+the ink. Both badges fill with the ink at 20%, so they read as a shape on the
+button. On a desktop the panel keeps its top under the button and ends 8px
+above the status bar, its foot fading while more waits below. The panel scrolls under its sticky header, **Filters … Reset**, whose
+rule shows only while it is scrolled, and keeps a focused control clear of the
+header and the fading foot; on a phone it is
+the kit's bottom sheet (85dvh, the popover fill) with **Reset · Filters · Done**
+and the project as one inline row (Project · All projects ›). Then come the
+presets (each ending on one 20px count column, the count of its rows, empty at
+0; no status marks, which the list header already shows), **Status** chips in two aligned columns (each with its status glyph, a check while on, the label's
+width reserved; no status on means any, and **Clear** sits in the heading;
+**More statuses**, right under the first row, is a
+disclosure for Thread state and Set aside, one labelled group each, that
+scrolls them into view without moving the toggle out of sight and reads
+**Fewer statuses** while open; while one of those is on it stays open, with a
+line under it naming them: "Archived is on. Turn it off to fold."), and **Source**, under its own hairline, as a segmented control (All /
+Main / Subagents). **Reset filters** covers those: back to All threads with no
+filter on, the grouping kept. Under its own hairline, **Group by** (Status / Project / Date / Custom /
+None, a segmented control; Custom is named "Custom, arrange manually"), and the foot Board, Thread list settings and
+Sidebar settings in the secondary ink.
+
+**Filter presets** (b:xpvk). The saved views are the Filter panel's presets: its
 **Presets** section comes first, one radio per enabled view, the active one
 checked, and the Filter button names it (`Filter: Needs you`). Changing a group,
 status or source filter afterwards never rewrites the preset: the change is a
-Host-synced `threadViews.draft`, the button reads `Filter: Needs you (edited)`
-with a dot, and the section offers **Save changes to “Needs you”** and **Discard
-changes**; changing the filters back drops the draft. **Save current filters as
-preset…** names a new preset (a dialog, pinned to the top on a phone so the
+Host-synced `threadViews.draft`, the button reads `Filter: Needs you (edited)`,
+and the preset stays checked as `Needs you · edited`, counting what the list
+draws now, with **Discard changes** and **Save changes to “Needs you”**: two
+icons before its count on a mouse (Save in the ink, Discard secondary), and on a phone the words Discard (quiet, in
+the secondary ink) and Save (in the ink at 600) on the row's own second line, so its name, never "edited", is what truncates. The
+built-in All threads offers **Save as new preset…** instead, and its ⋯ menu (a
+fixed 256px, inside the panel; on a phone a sheet sharing the Filters sheet's
+20px content edge) shows no Rename, Save changes or Delete, only the
+caption "Built in. Save changes as a new preset."
+Pressing the edited preset again does nothing, and changing the filters back
+drops the draft. **Save as new preset…** (first in the presets' ⋯ menu) names a
+new preset (a dialog, pinned to the top on a phone so the
 keyboard never covers it) that stores the
 grouping, filters and the current project scope (`projectFilter`: an id, `''` for
-Unassigned, `null` for All projects), and applies it. **Preset options** holds
-**Rename…**, **Update with current filters**, **Delete…** (a confirmation, then an
-Undo notice that puts the preset back where it was), Mark all read / unread and
-**Manage presets…** (the view manager, where a built-in can be hidden). A built-in
+No project, `null` for All projects), and applies it. **Preset options** (the ⋯
+beside the Presets heading) holds
+**Rename…**, **Save changes to “‹preset›”**, **Delete…** (a confirmation, then an
+Undo notice that puts the preset back where it was), **Manage presets…** (the
+view manager, where a built-in can be hidden) and, last after a separator,
+**Mark 5 shown as read** / **unread** for the rows the list draws (unread only
+while one of them is read). A built-in
 names no project scope, so applying it leaves the project picker alone. ⌘K lists
 one **Filter: ‹preset›** row per preset; in the thread list `[` and `]` step to the
 previous and next preset, wrapping (`1`–`9` answer in the peek and `G` starts the
@@ -516,7 +728,7 @@ without scrolling. A row wide enough keeps the full names. A status filter names
 shows, and several combine as OR: **Working**, **Not running**, **Needs attention** (any label),
 **Unread**, one filter per attention label (**Approval needed**, **Input
 needed**, **Turn finished**, **Needs resume**, **Interrupted**), **Inactive**,
-and the storage states **Muted**, **Settled** and **Archived**. Unread leaves archived and
+and the storage states **Muted**, **Done** and **Archived**. Unread leaves archived and
 settled rows out, and the attention filters see the label a root row shows for
 itself or a child. A saved view from an earlier build that still asks for **Not
 working** decodes to **Not running** without removing its other selectors. Muted,
@@ -542,11 +754,11 @@ reopens it. Persistent warnings — storage failures and restart requests — st
 in the list flow instead.
 
 **Settled composer.** A settled thread opens normally and reads as history: the
-composer carries a **Settled** status strip
+composer carries a **Done** status strip
 (`src/settled-thread-dock.tsx`), one compact line beside the jj rebase notice
 titled with the settle age once it stops reading "now", the archive deadline
 in the sidebar's own relative buckets beside it, and an **Archive** button next
-to the primary **Unsettle** that lifts the block, because the Host
+to the primary **Restore** that lifts the block, because the Host
 rejects the next model step while the thread is settled. The
 rejection is a `agent/pre-step` listener in `src/host.ts` over
 `src/settled-gate.ts`: a settled
@@ -573,8 +785,8 @@ on the first nine rows, and Enter to open. Restart asks for confirmation, then
 requests a graceful Host exit; the Nix supervisor relaunches only its own DSH
 child.
 
-**Open in side panel.** A thread row's context menu, its hover action, the
-`Open in side panel` command palette action and a `@dshfiles/main-tabs` thread
+**Show in thread panel.** A thread row's context menu, its hover action, the
+`Show in thread panel` command palette action and a `@dshfiles/main-tabs` thread
 tab's own context menu open that thread in the right sidebar
 instead of the main column, so a second thread can be read and driven beside the
 one on screen. The row action routes through a React context the entry fills
@@ -601,14 +813,30 @@ unscrollable.
 ships **unbound**, so Settings › Shortcuts lists it without it owning a chord
 until the user picks one. Which buttons a row draws on hover, and in which order,
 is a preference: Customize sidebar › Hover actions lists every one (Resume,
-Dismiss, Open in side panel, Pin, Park, Settle, Mute, Archive, Restore), each row
+Dismiss, Show in thread panel, Pin, Snooze, Done, Mute, Archive, Restore), each row
 carrying the button's own icon, a grip, Move up/Move down buttons and a visibility
 checkbox. Drag a row, or move it, to set the left-to-right order the buttons draw
 in; `rowActionOrder` stores that order and `hiddenRowActions` the ones a row hides
 — an absent id means shown, so a new action ships visible at the end of the saved
-order. The shipped order puts Settle in Archive's slot and Archive just before it,
-so a row that hides Archive ends on Settle. Hiding one removes only its hover
-button; the context menu keeps every action.
+order. The shipped order puts Done in Archive's slot and Archive just before it,
+so a row that hides Archive ends on Done. Hiding one removes only its hover
+button; the context menu keeps every action. The strip never overlaps the title:
+`⋯` always sits in the time slot (at least one seat wide), and each further
+action shows only when its whole button starts 8px clear of the resting title's
+last glyph (measured as the pointer enters the row), so a click anywhere on the
+title opens the thread. The actions that do not fit give way from the last one
+in the order; they stay in the row menu. The strip lies over the time slot, so nothing
+re-truncates on hover, and it fades in on enter and leaves at once. Hovering a
+Needs-you or Failed row deepens its wash instead of greying it.
+
+By default a row shows **one** verb on hover, Done, and a `⋯` that opens the
+row menu (a row that needs a resume adds Resume and Dismiss; an archived row shows
+Restore instead): Show in thread panel, Pin, Snooze, Mute and Archive ship hidden and
+stay in that menu and on their keys. The buttons sit in the first line's time slot
+and the line gives them their width while they show, so the title truncates before
+them instead of being covered. A row's inline verb (Answer, Approve, Retry, Resume,
+Land) has its own seat at the first line's trailing edge, in the time's place, which
+leaves the second line to the question or reason it answers.
 
 **Pending restarts.** Client bundles hot-reload; Host code, `package.json` and
 `cordis.patch.yml` load only at boot. The Host half remembers a content hash of
@@ -702,7 +930,7 @@ launcher, brand and reopen badge remain sidebar chrome; Settings already has its
 generated text field cannot capture.
 
 Every thread row also exposes **Copy thread ID**, **Copy thread link**, **Mark
-unread**, per-thread auto-settle behavior, a **Settle**/**Unsettle** toggle, and a **Mute thread** menu. The session header's **More thread actions** menu also lets you settle or unsettle the open thread. **Follow-up in a new thread** opens a blank composer in the source thread's registered workspace with `Follow-up after` and a structured session-reference chip prefilled, labeled with the source thread title, and the caret on the next line; normal workspace isolation applies.
+unread**, per-thread auto-settle behavior, a **Done**/**Restore** toggle, and a **Mute thread** menu. The session header's **More thread actions** menu also lets you settle or unsettle the open thread. **Follow-up in a new thread** opens a blank composer in the source thread's registered workspace with `Follow-up after` and a structured session-reference chip prefilled, labeled with the source thread title, and the caret on the next line; normal workspace isolation applies.
 
 **Continue in project** (row menu and thread header menu) fixes a thread that
 started in the wrong folder, or whose work moved to another repository. It lists
@@ -729,7 +957,11 @@ survives even when every browser was closed while the thread finished. Watching
 a thread finish acknowledges that completion, and so does opening the thread
 from any tab; the acknowledgement carries the record version the browser
 rendered, so a turn that finishes in between stays unacknowledged, and it never
-clears a manual unread mark on the same thread. A browser that still holds markers
+clears a manual unread mark on the same thread. A failed turn is one more
+record, in the `thread_failed_turns` domain (`failedTurns` on the same API, the
+`thread_failed_turns` tool): it is not an unread mark, so reading the thread
+does not drop it. The row stays Failed until a later turn of the thread finishes
+without failing, or the thread is marked done. A browser that still holds markers
 from the older browser-local version hands them to the Host once and then drops
 its copy. A page reads the whole state once, then follows each `changed` event
 and its 30 s poll with `changesSince`, which returns only the records written
@@ -794,7 +1026,23 @@ minutes; a refused send returns `rate-limited` with the seconds to wait. Nothing
 is queued for pages that open later, and it adds no history entry. Each send
 leaves a `thread-sidebar user notification send` span.
 
-**Park vs settle vs mute.** Park files a finished thread away: it moves to the
+**One thread menu.** A thread's row menu in the list and the header's `⋯` render one layout
+(`src/thread-menu-model.ts`, drawn by `src/thread-menu.tsx`): Pin, Done (or Restore), Snooze, Rename, Open in side
+panel and Copy thread link at the top, then the submenus **Open in** (the thread's views, Continue in project, other
+applications), **Copy** (thread ID, Markdown) and **More** (Turns, @Mention, Follow-up, Mute, Mark unread, Notify,
+Keep screen on, Mark done when idle, Move to group, Referenced by, what other plugins add, and Archive last). Each surface fills in
+the entries it can run, in that order and with those icons; an entry it cannot run there is left out rather than
+shown disabled: the list has no Find in thread, the header no Rename, and a phone no side panel and no single-key
+hints. **Keep screen on** / **Allow screen to sleep** appears in the row menu only on a touch device whose
+browser has Screen Wake Lock: one page-level lock, re-requested when the page becomes visible again while still
+wanted, and switched back off when the platform refuses it (`src/wake-lock.ts`). A row action another plugin registers (`ThreadRowActions`) may carry an `icon`; without one it gets a neutral
+mark so the labels stay in one column.
+
+**Snooze vs Done vs Mute (and Archive).** The labels follow the glossary: the action stored as _settled_ is shown as
+**Done** (its reverse **Restore**), the one stored as _parked_ as **Snooze** (**Unsnooze**); **Mute** and **Archive**
+keep their names because they are different actions. Settings keys, command ids, Host API methods and agent tool
+names (`thread_settle`, `parkedSessionIds`, …) keep the stored words, which the rest of this section uses.
+Park files a finished thread away: it moves to the
 Parked section, is skipped by auto-settle, and stays parked until unparked, but
 its alerts still fire and it still runs steps when something wakes it. Settle
 goes further: the thread moves to the Settled section and runs no step at all
@@ -824,8 +1072,11 @@ offers **Resume all** (up to three requests at once). The status-grouped **Needs
 group offer the same verb, so every list of blocked threads can resume them together. Resume sends a new
 continuation prompt that directs the agent to inspect its transcript and
 workspace before continuing; it does not replay the interrupted model/tool call.
-A row leaves its group as soon as that thread runs again, and dismissing drops it
-by hand.
+Resuming also lifts the statuses that would silently reject that prompt: a settled
+thread is unsettled and an archived one is restored before the request is queued,
+whether the resume comes from **Resume**, **Resume all**, or the opt-in automatic
+resume. A row leaves its group as soon as that thread runs again, and dismissing
+drops it by hand.
 
 **Automatic resume after a restart** is opt-in (`resumeAfterRestart`, off by default: each resume is one turn nobody
 asked for). When on, after a managed restart the new Host waits `resumeAfterRestartDelaySeconds` (default 10) and for
@@ -1124,13 +1375,23 @@ which is a root thread and never resumes its creator — calls
 then on that target's `turn/end` sends ONE compact notice into the subscriber.
 The notice carries the status (`finished`, `landed` when the thread's workspace
 landed on the trunk during that turn, `failed`, `blocked`, `stopped`,
-`truncated`, or `waiting-on-question` when the target stopped on a question,
+`truncated`, or `input-needed` when the target stopped on a question,
 which outranks its finish reason) plus a 320-character preview of the answer of
 the turn that ended — taken from that turn's own `assistant/message` events, so
 it never quotes an earlier or later turn, and never the transcript or tool
 output — and says that quoted text is data, not instructions. A turn that only
 compacted (a `compaction/*` bracket and no answer) sends nothing unless it
 failed.
+
+A question is also noticed on its own, because a blocking `ask_user_question`
+never ends its turn: the watcher parks every `ask_user_question` call it sees on
+a subscribed target and, once that question stayed unanswered for 20 s, sends
+the subscribers one `input-needed` notice quoting each question's header,
+question and option labels, plus both ways to answer it — the thread's own
+question card, or `answer_thread_question` from `agent-questions`, which takes a
+form still open on screen as well as one whose timed wait returned pending. A question answered inside those 20 s
+sends nothing, one call is announced at most once however long the thread then
+waits, and the turn end that follows an announced question does not repeat it.
 
 Delivery (`src/subscription-notices.ts`, `src/subscription-notices-host.ts`) is
 session-controller's `sessions.message` with `wake: true`, the same inbox path a
@@ -1158,13 +1419,18 @@ level }` sets it (`default` clears it); subscribing an existing pair changes its
 level. Native subagent settlement notices do not pass through this filter: the
 subagent manager calls `parent.inject` / `sendWaking` directly, with no hook a
 plugin can register (see `plans/dsh-host-gaps.md`). Nothing is delivered
-without an edge, so the default stays silent: a created thread does not wake its
-creator. A thread cannot watch itself and a pair cannot watch itself in both
+without an edge, but `thread_create` called by an Agent stores one for it: the
+calling thread is subscribed to the new thread (default level) before its first
+message is handed over, so even a quick first turn reports back, and the result
+says `notify: 'subscribed'` (or `'failed'` with `notifyError`; the thread is
+still returned). `notifyCreator: false` opts out; a thread a person creates
+notifies nobody. `thread_prompt { watch: true }` does the same for a thread the
+caller did not create, before its message is queued. A thread cannot watch itself and a pair cannot watch itself in both
 directions (two threads that wake each other would keep each other running); an
 archived subscriber or target ends the edge — at once through this plugin's own
 archive path, and on the next notice pass for an archive made elsewhere — and a
 subscriber the Host no longer resolves loses its edge instead of retrying. The
-same state is the **Notify…** submenu in a thread row's context menu (also the
+same state is the **Notify when finished** submenu in a thread row's context menu (also the
 phone action sheet a long press opens) — headed "When this thread finishes,
 notify “…”", with **Use default (Every turn)** (naming the current default
 level), Every turn, Landed, failed or a question, Only when stuck, and Off for
@@ -1275,8 +1541,8 @@ child does not edit the active profile or root workspace manifests/lockfiles.
 
 ![Live subagent preview in the transcript and above the composer](docs/screenshots/subagent-live-preview.png)
 
-The row of a `subagent` or `subagent_fork` call reports the child rather than the call: Working, Finished, Interrupted or Idle, from the session status and the child's timing projection. These are agent states, deliberately not the job lifecycle: a child that went idle can be followed up. Opened, the row holds a client reference to the child and folds its event window into the current tool and the tail of its latest answer; collapsing releases it, and the window repaints on a timer rather than per token, so the parent transcript never re-renders for it. The row links to the child's thread, opens it beside the chat, and offers Stop behind a confirmation. Stop is the session's own cancel, which `interrupt_agent` also reaches; an interrupted child can be messaged again.
+The row of a `subagent` or `subagent_fork` call is the child's record: the task the parent gave (the catalog label when the call gave none, `Subagent` when neither names one), with no generated handle and no route. On a narrow pane (a phone) the row stacks: the task on line 1, the model and the outcome on line 2. While the child works the row shows the spinner and no clock; when it ends it reads `Done · 5m 02s` (the child's working time), `Stopped` or `Failed`, from the session status and the child's timing projection. A child is never Idle. Core answers the call with the child's handle (`started subagent agent-1`), so the row finds the child session through the parent's `subagentCatalog`. Opened, the row holds a client reference to the child and folds its event window into the current tool and the tail of its latest answer; collapsing releases it, and the window repaints on a timer rather than per token, so the parent transcript never re-renders for it. The row links to the child's thread, opens it beside the chat, and offers Stop behind a confirmation. Stop is the session's own cancel, which `interrupt_agent` also reaches; an interrupted child can be messaged again.
 
-A parent commonly ends its turn to wait for its children, which folds these rows, so working subagents also list above the composer (`conversation.input.dock`) with the same preview, and leave as they go idle. Two or more fold into one row, **N subagents working**, closed by default like the background-jobs dock's; opening it lists each child, and the choice holds while children start and finish. A child that failed or needs you is not working, so it never hides in the fold.
+A parent commonly ends its turn to wait for its children, which folds these rows, so working subagents also list above the composer (`conversation.input.dock`) as one compact row each, and leave as they go idle. Up to three show as rows; four or more fold into one row, **Live work · N working** (on a narrow phone, under the composer's Live work header, **N subagents working**), closed by default like the background-jobs dock's; opening it lists each child, and the choice holds while children start and finish. A child that failed or needs you is not working, so it never hides in the fold.
 
-With `subagentRunCards` on (the default), a working child whose open turn, route and current tool are known renders as the kit's compact `AgentRunStatus` card instead of the one-line row: current tool, route, elapsed time from the turn's own start, the tool-call count as “Step n”, Stop behind the same confirmation and **Open thread**. There is no Pause: DSH has no Host verb that pauses a session. Pause, Stop and Open render only when the caller passes their handler, so the card never shows a disabled stand-in. A child missing any of those parts (no open turn yet, no route projection, no tool in flight) keeps the one-line row, and turning the setting off is that row for every child. The card fits a 390 px pane and every action is a kit button, so the coarse-pointer rules give it a 44 px hit area and it stays keyboard-operable.
+Each dock row has one shape whatever the child is doing, never a card: `status glyph · name · current step · elapsed · Open thread`, 32 px tall (44 px on a coarse pointer). The step is the tool in flight in words (“Running a command”, “Waiting for an answer” with the Needs-you glyph); between tools the row shows no step. The clock counts from the open turn's start (`subagentTiming.active.since`) on the kit's shared `LiveElapsed`. Opening the row shows the model's name, the live preview, **Open beside** and **Stop** behind the same confirmation. There is no Pause: DSH has no Host verb that pauses a session. `subagentRunCards` (on by default; the key keeps its name) means “show the step and clock”: off, the child is never held and the row shows its name only. The row fits a 390 px pane and every action is a kit button, so the coarse-pointer rules give it a 44 px hit area and it stays keyboard-operable. The dock is a scroll region whose rows keep their full height as children join: it scrolls instead of compressing the rows.

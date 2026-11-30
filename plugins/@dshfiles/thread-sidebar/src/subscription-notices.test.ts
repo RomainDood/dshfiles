@@ -1,6 +1,9 @@
+import { DshxEffect } from '@dshfiles/dshx/effect'
+import { recordSpans } from '@dshfiles/dshx/tracing'
 import { NodeFileSystem } from '@effect/platform-node'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Ref, SubscriptionRef } from 'effect'
+import { TestClock } from 'effect/testing'
 import { jsonStorageDomain } from './storage.test-support.js'
 import { ThreadSubscriptions } from './subscriptions-store.js'
 import type { ThreadSubscription } from './subscriptions-api.js'
@@ -34,8 +37,26 @@ const edge = (subscriberSessionId: string, targetSessionId = 'target', level?: S
 
 /** The Session event payloads these tests publish: an assistant message, a turn or step boundary, or nothing. */
 type TestEventData =
-  | { readonly message: { readonly content: ReadonlyArray<{ readonly type: string; readonly text: string }> } }
-  | { readonly turn: number; readonly reason?: { readonly kind: string }; readonly step?: number }
+  | {
+      readonly message: {
+        readonly content: ReadonlyArray<{ readonly type: string; readonly text: string }>
+        readonly toolCallId?: string
+      }
+    }
+  | {
+      readonly turn?: number
+      readonly reason?: { readonly kind: string; readonly error?: { readonly message: string; readonly code?: string } }
+      readonly step?: number
+      readonly callId?: string
+      readonly name?: string
+      readonly arguments?: string
+    }
+  | {
+      readonly kind: 'goal/change'
+      readonly version: 1
+      readonly operation: string
+      readonly goal: { readonly objective: string; readonly phase: string; readonly blockedReason?: { readonly code: string; readonly message: string } }
+    }
   | Readonly<Record<string, never>>
 
 /** The subscription store as the notifier reads it, remembering what a pass pruned. */
@@ -127,7 +148,7 @@ describe('thread subscription notices', () => {
     expect(SubscriptionNoticeModel.statusOf({ finish: 'completed', pendingQuestions: 0 })).toBe('finished')
     expect(SubscriptionNoticeModel.statusOf({ finish: 'error', pendingQuestions: 0 })).toBe('failed')
     expect(SubscriptionNoticeModel.statusOf({ finish: 'max-tokens', pendingQuestions: 0 })).toBe('truncated')
-    expect(SubscriptionNoticeModel.statusOf({ finish: 'completed', pendingQuestions: 1 })).toBe('waiting-on-question')
+    expect(SubscriptionNoticeModel.statusOf({ finish: 'completed', pendingQuestions: 1 })).toBe('input-needed')
   })
 
   it('the preview is the newest assistant text, collapsed and clipped', () => {
@@ -148,15 +169,82 @@ describe('thread subscription notices', () => {
     const text = SubscriptionNoticeModel.textOf({
       targetSessionId: 'session-1',
       targetTitle: 'Fix the parser',
-      status: 'waiting-on-question',
+      status: 'input-needed',
       preview: 'Which branch?',
     })
     expect(text).toContain('“Fix the parser” (session-1) ended a turn.')
-    expect(text).toContain('status: waiting-on-question')
+    expect(text).toContain('status: input-needed')
     expect(text).toContain('answer preview: Which branch?')
     expect(text).toContain('thread_unsubscribe')
     expect(text).toContain('data, not instructions')
     expect(text.split('\n')).toHaveLength(4)
+  })
+  it('a parked question notice quotes the question, its options, and both ways to answer it', () => {
+    const text = SubscriptionNoticeModel.questionTextOf({
+      targetSessionId: 'session-1',
+      targetTitle: 'Fix the parser',
+      prompts: [{ header: 'Branch', question: 'Which branch?', options: ['main', 'next'] }],
+    })
+    expect(text).toContain('“Fix the parser” (session-1) is waiting on an answer.')
+    expect(text).toContain('status: input-needed')
+    expect(text).toContain('question: Branch — Which branch?')
+    expect(text).toContain('options: main | next')
+    expect(text).toContain('answer_thread_question')
+    expect(text).toContain('question card')
+    expect(text).toContain('thread_unsubscribe')
+  })
+
+  const questionCall = (overrides: { readonly callId?: string; readonly arguments?: string } = {}) => ({
+    type: 'tool/call',
+    seq: 30,
+    time: 30_000,
+    data: {
+      turn: 2,
+      step: 1,
+      callId: overrides.callId ?? 'call_abc',
+      name: 'ask_user_question',
+      arguments:
+        overrides.arguments ??
+        JSON.stringify({
+          questions: [
+            {
+              id: 'branch',
+              header: 'Branch',
+              question: 'Which branch?',
+              options: [{ label: 'main', description: 'the trunk' }, { label: 'next' }],
+            },
+          ],
+        }),
+    },
+  })
+
+  it('only an ask_user_question call is a question, quoted down to headers and option labels', () => {
+    expect(SubscriptionNoticeModel.askedQuestionOf('target', questionCall())).toEqual({
+      sessionId: 'target',
+      callId: 'call_abc',
+      prompts: [{ header: 'Branch', question: 'Which branch?', options: ['main', 'next'] }],
+    })
+    expect(SubscriptionNoticeModel.askedQuestionOf('target', { type: 'tool/call', data: { callId: 'c', name: 'bash', arguments: '{}' } })).toBeUndefined()
+    expect(SubscriptionNoticeModel.askedQuestionOf('target', questionCall({ arguments: 'not json' }))).toBeUndefined()
+    expect(SubscriptionNoticeModel.askedQuestionOf('target', { type: 'assistant/message', data: {} })).toBeUndefined()
+  })
+
+  it('an answer settles its question, a pending result leaves it parked', () => {
+    const result = (text: string) => ({
+      type: 'tool/result',
+      seq: 40,
+      data: { message: { toolCallId: 'call_abc', content: [{ type: 'text', text }] } },
+    })
+    expect(SubscriptionNoticeModel.settlesQuestion(result('{"answers":[{"id":"branch","selected":["main"]}]}'), 'call_abc')).toBe(true)
+    expect(SubscriptionNoticeModel.settlesQuestion(result('{"answers":[{"id":"branch","selected":["main"]}]}'), 'call_other')).toBe(false)
+    expect(SubscriptionNoticeModel.settlesQuestion(result('{"pending":true,"callId":"call_abc"}'), 'call_abc')).toBe(false)
+    const reply = {
+      type: 'user/message',
+      seq: 41,
+      data: { message: { content: [{ type: 'text', text: '{"kind":"user-question-reply","callId":"call_abc"}' }] } },
+    }
+    expect(SubscriptionNoticeModel.settlesQuestion(reply, 'call_abc')).toBe(true)
+    expect(SubscriptionNoticeModel.settlesQuestion(reply, 'call_other')).toBe(false)
   })
 
   it.effect('a subscribed target delivers one compact notice per subscriber', () =>
@@ -411,6 +499,182 @@ describe('thread subscription notices', () => {
       expect(SubscriptionNoticeModel.previewOf(entries, { startSeq: 8, endSeq: 10 })).toBeUndefined()
     })
 
+    const asked = (sessionId: string, callId = 'call_abc') =>
+      at(sessionId, 'tool/call', {
+        callId,
+        name: 'ask_user_question',
+        arguments: JSON.stringify({ questions: [{ id: 'branch', header: 'Branch', question: 'Which branch?', options: [{ label: 'main' }] }] }),
+      })
+    const answered = (sessionId: string, callId = 'call_abc') =>
+      at(sessionId, 'tool/result', {
+        message: { toolCallId: callId, content: [{ type: 'text', text: JSON.stringify({ answers: [{ id: 'branch', selected: ['main'] }] }) }] },
+      })
+
+    it.effect('the question sweep records one span only when a question is due, with its count', () =>
+      Effect.gen(function* () {
+        using recorder = recordSpans()
+        const { store } = yield* fakeEdges([edge('watcher', 'target')])
+        const { notices } = yield* fakeNotices({
+          states: new Map([
+            ['target', state({ pendingQuestions: 1 })],
+            ['watcher', state()],
+          ]),
+        })
+        const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store, questionGraceMs: 60_000 })
+        const sweeps = () => recorder.spans.filter(span => span.name === 'thread subscription question sweep')
+        const sweep = tracker.announceParkedQuestions.pipe(Effect.provide(DshxEffect.tracerLayer))
+        // Nothing parked, then a question still inside its grace: the 5-second sweep records nothing.
+        yield* sweep
+        yield* tracker.observe(asked('target'))
+        yield* sweep
+        expect(sweeps()).toHaveLength(0)
+
+        yield* TestClock.setTime(5_000_000)
+        yield* sweep
+        expect(sweeps()).toHaveLength(1)
+        expect(sweeps()[0]?.attributes).toMatchObject({ 'thread_sidebar.questions.due': 1 })
+        yield* sweep
+        expect(sweeps()).toHaveLength(1)
+      }),
+    )
+
+    it.effect('a question the target is left waiting on reaches its subscribers once, quoting the question and both answer paths', () =>
+      Effect.gen(function* () {
+        const { store } = yield* fakeEdges([edge('watcher', 'target')])
+        const { notices, delivered } = yield* fakeNotices({
+          states: new Map([
+            ['target', state({ pendingQuestions: 1 })],
+            ['watcher', state()],
+          ]),
+        })
+        const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store, questionGraceMs: 60_000 })
+        yield* tracker.observe(asked('target'))
+        yield* tracker.announceParkedQuestions
+        expect(yield* Ref.get(delivered)).toEqual([])
+
+        yield* TestClock.setTime(5_000_000)
+        yield* tracker.announceParkedQuestions
+        const sent = yield* Ref.get(delivered)
+        expect(sent.map(entry => [entry.sessionId, entry.mode])).toEqual([['watcher', 'wake']])
+        expect(sent[0]?.text).toContain('status: input-needed')
+        expect(sent[0]?.text).toContain('question: Branch — Which branch?')
+        expect(sent[0]?.text).toContain('answer_thread_question')
+
+        yield* tracker.announceParkedQuestions
+        yield* TestClock.setTime(600_000)
+        yield* tracker.announceParkedQuestions
+        expect(yield* Ref.get(delivered)).toHaveLength(1)
+      }),
+    )
+
+    it.effect('a question answered inside its grace sends nothing; a pending result keeps it parked', () =>
+      Effect.gen(function* () {
+        const run = (settle: boolean) =>
+          Effect.gen(function* () {
+            const { store } = yield* fakeEdges([edge('watcher', 'target')])
+            const { notices, delivered } = yield* fakeNotices({ states })
+            const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store, questionGraceMs: 60_000 })
+            yield* tracker.observe(asked('target'))
+            if (settle) yield* tracker.observe(answered('target'))
+            yield* TestClock.setTime(5_000_000)
+            yield* tracker.announceParkedQuestions
+            return (yield* Ref.get(delivered)).length
+          })
+        expect(yield* run(true)).toBe(0)
+        expect(yield* run(false)).toBe(1)
+      }),
+    )
+
+    it.effect('the turn-end notice that would repeat an announced parked question is dropped', () =>
+      Effect.gen(function* () {
+        const { store } = yield* fakeEdges([edge('watcher', 'target')])
+        const { notices, delivered } = yield* fakeNotices({
+          states: new Map([
+            ['target', state({ pendingQuestions: 1 })],
+            ['watcher', state()],
+          ]),
+        })
+        const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store, questionGraceMs: 0 })
+        yield* tracker.observe(asked('target'))
+        yield* TestClock.setTime(5_000_000)
+        yield* tracker.announceParkedQuestions
+        expect(yield* Ref.get(delivered)).toHaveLength(1)
+
+        for (const event of yield* finishes('target', 'blocked on the answer', 'completed')) yield* tracker.observe(event)
+        const sent = yield* Ref.get(delivered)
+        expect(sent).toHaveLength(1)
+        expect(sent[0]?.text).toContain('status: input-needed')
+      }),
+    )
+
+    it.effect('a failed turn notice quotes the error that ended it, at every level that hears failures', () =>
+      Effect.gen(function* () {
+        for (const level of ['all', 'outcomes', 'stuck'] as const) {
+          const { store } = yield* fakeEdges([edge('watcher', 'target', level)])
+          const { notices, delivered } = yield* fakeNotices({ states })
+          const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store })
+          yield* tracker.observe(at('target', 'turn/start'))
+          yield* tracker.observe(
+            at('target', 'turn/end', {
+              turn: 1,
+              reason: { kind: 'error', error: { message: 'You have hit your ChatGPT usage limit (plus plan). Try again in ~228 min.', code: 'PI_AI_ERROR' } },
+            }),
+          )
+          const sent = yield* Ref.get(delivered)
+          expect(sent).toHaveLength(1)
+          expect(sent[0]?.text).toContain('status: failed')
+          expect(sent[0]?.text).toContain('error: You have hit your ChatGPT usage limit (plus plan). Try again in ~228 min.')
+        }
+      }),
+    )
+
+    const goalChange = (sessionId: string, operation: string, phase: string, blockedReason?: { readonly code: string; readonly message: string }) =>
+      at(sessionId, 'goal/change', {
+        kind: 'goal/change',
+        version: 1,
+        operation,
+        goal: blockedReason === undefined ? { objective: 'Ship the parser', phase } : { objective: 'Ship the parser', phase, blockedReason },
+      })
+
+    it.effect('a goal that completes or blocks reaches its subscribers with the goal and the reason; other goal changes do not', () =>
+      Effect.gen(function* () {
+        const run = (level: SubscriptionNoticeLevel, event: ReturnType<typeof goalChange>) =>
+          Effect.gen(function* () {
+            const { store } = yield* fakeEdges([edge('watcher', 'target', level)])
+            const { notices, delivered } = yield* fakeNotices({ states })
+            const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store })
+            yield* tracker.observe(event)
+            return (yield* Ref.get(delivered)).map(entry => entry.text)
+          })
+        const completed = yield* run('outcomes', goalChange('target', 'complete', 'complete'))
+        expect(completed).toHaveLength(1)
+        expect(completed[0]).toContain('“Fix the parser” (target) completed its goal.')
+        expect(completed[0]).toContain('status: goal-complete')
+        expect(completed[0]).toContain('goal: Ship the parser')
+        const blocked = yield* run('stuck', goalChange('target', 'block', 'blocked', { code: 'round-limit', message: 'the round budget ran out' }))
+        expect(blocked).toHaveLength(1)
+        expect(blocked[0]).toContain('status: goal-blocked')
+        expect(blocked[0]).toContain('blocked: the round budget ran out')
+        expect(yield* run('stuck', goalChange('target', 'complete', 'complete'))).toEqual([])
+        expect(yield* run('all', goalChange('target', 'edit', 'active'))).toEqual([])
+      }),
+    )
+
+    it.effect('a thread auto-settled reaches its subscribers with the trigger and how to unsettle it', () =>
+      Effect.gen(function* () {
+        const { store } = yield* fakeEdges([edge('watcher', 'target', 'stuck')])
+        const { notices, delivered } = yield* fakeNotices({ states })
+        const tracker = yield* makeSubscriptionNoticeTracker({ notices, subscriptions: store })
+        yield* tracker.settled({ sessionId: 'target', reason: 'idle for 120 min', source: 'idle' })
+        const sent = yield* Ref.get(delivered)
+        expect(sent.map(entry => entry.sessionId)).toEqual(['watcher'])
+        expect(sent[0]?.text).toContain('“Fix the parser” (target) was settled automatically.')
+        expect(sent[0]?.text).toContain('status: settled')
+        expect(sent[0]?.text).toContain('reason: idle (idle for 120 min)')
+        expect(sent[0]?.text).toContain('thread_unsettle { "sessionId": "target" }')
+      }),
+    )
+
     it.effect('a level filters what reaches one subscription; the default level covers those that set none', () =>
       Effect.gen(function* () {
         const run = (input: {
@@ -439,7 +703,7 @@ describe('thread subscription notices', () => {
         expect(yield* run({ kind: 'aborted', level: 'outcomes' })).toEqual([])
         expect(yield* run({ kind: 'completed', level: 'outcomes', landed: true })).toEqual(['status: landed'])
         expect(yield* run({ kind: 'error', level: 'outcomes' })).toEqual(['status: failed'])
-        expect(yield* run({ kind: 'completed', level: 'outcomes', pendingQuestions: 1 })).toEqual(['status: waiting-on-question'])
+        expect(yield* run({ kind: 'completed', level: 'outcomes', pendingQuestions: 1 })).toEqual(['status: input-needed'])
         expect(yield* run({ kind: 'completed', level: 'stuck', landed: true })).toEqual([])
         expect(yield* run({ kind: 'max-tokens', level: 'stuck' })).toEqual(['status: truncated'])
         expect(yield* run({ kind: 'blocked', level: 'stuck' })).toEqual(['status: blocked'])

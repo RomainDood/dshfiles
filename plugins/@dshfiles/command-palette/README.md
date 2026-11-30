@@ -17,6 +17,29 @@ workspaces included; **Everything** still searches every project, and a session
 ID or link finds any thread. Settings › Command palette › `threadsScope`
 switches the tab to `all` projects. Without a current project it lists them all.
 
+## Messages tab
+
+The **Messages** tab searches only user and agent messages across top-level
+threads via `@dshfiles/session-search`'s `searchMessages` API, called through
+its `@dshfiles/session-search/search-api` contract (tool calls, tool results,
+thinking, subagent threads and user messages a plugin or agent sent are left
+out). Compact **All** / **Agent** / **User** filter chips (or `Alt+1` / `Alt+2`
+/ `Alt+3` from the search field) narrow the lookup by sender.
+
+The tab searches from 2 characters on and shows the best 25 matches, at most 3
+per thread. It says what is wrong instead of showing no results when
+session-search is missing or too old (install or update it, then restart DSH),
+when another plugin owns thread search, or when the call failed (edit the search
+or switch the filter to retry).
+
+Settings › Command palette › `messageSelectBehavior` controls what happens when
+you pick a hit:
+
+- `reveal` (default): opens the thread, scrolls to the matched message and
+  highlights the searched words, paging older turns in and opening a finished
+  turn's **Worked for…** row or a folded long prompt when needed.
+- `open`: opens the thread without scrolling to the message.
+
 ## Ask DSH
 
 On an empty search the palette shows **Ask DSH** with a `Tab` keycap. Tab (or a click on the hint) swaps the
@@ -69,6 +92,8 @@ api.add(PaletteActions, {
 IDs must begin with the registering plugin's scope (`@scope/plugin/...`); a row with an invalid definition or a taken id is left out with a warning. `context` is a read-only snapshot of the active thread (ID, title, cwd, workspace ID, pinned, archived, unread), active workspace, available workspaces, and theme preference; it intentionally contains no Service objects. Labels can be functions for localization. `isAvailable` and `isSelected` receive that context. The `command` group appears under Commands; other groups appear under destinations/actions. `keys` adds keycaps. `run` may return a promise; the palette closes on success and shows an error notice on failure. A row ends with the plugin scope that added it.
 
 Rows wait in the dshx registry while the palette loads, so contributors never wait for it. To open, close or size the palette, follow its `CommandPalette` contract: `api.use(CommandPalette)` is `active` while the palette runs and offers `open(mode)`, `close()`, `setRecentLimit(n)` and its `state`.
+
+Each thread row in the palette shows a project mark. The plugin that owns project colours adds one `PaletteProjectColors` source (`colorOf({ path, title })` returns a class that sets `color:`, or a CSS colour). The thread sidebar adds it, so a project has the same colour in the palette as in the thread list. Without a source the marks stay neutral, and a status hue is never used as a project colour.
 
 ## Build and verify
 

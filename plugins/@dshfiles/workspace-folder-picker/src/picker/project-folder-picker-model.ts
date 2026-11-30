@@ -20,6 +20,8 @@ type DirectoryPathListing = {
 
 /** How the Host spells paths: drive, UNC and `~\` syntax names a folder only on a Windows Host, and is search text elsewhere. */
 export type PathStyle = 'posix' | 'windows'
+/** Which edge of the breadcrumb strip hides crumbs: it fades there (round 36 Z5). */
+export type CrumbClip = 'start' | 'end' | 'both'
 
 const isWindowsPath = (path: string, style: PathStyle): boolean =>
   style === 'windows' && (/^[a-z]:[\\/]/i.test(path) || /^[\\/]{2}[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(path))
@@ -38,6 +40,15 @@ const comparisonPath = (path: string, style: PathStyle): string => {
 const childPrefix = (path: string): string => (path.endsWith('/') ? path : `${path}/`)
 
 export class ProjectFolderPickerModel {
+  /** The strip's clipped edges from its scroll offset, content width and visible width; `undefined` when it all shows. */
+  static readonly crumbClip = (scrollLeft: number, scrollWidth: number, clientWidth: number): CrumbClip | undefined => {
+    const start = scrollLeft > 0.5
+    const end = scrollLeft + clientWidth < scrollWidth - 0.5
+    if (start && end) return 'both'
+    if (start) return 'start'
+    return end ? 'end' : undefined
+  }
+
   /** The style of a path the Host produced; a Windows Host reports drive or UNC paths, never a bare `/`. */
   static readonly pathStyleOf = (hostPath: string): PathStyle => (/^[a-z]:[\\/]/i.test(hostPath) || hostPath.startsWith('\\\\') ? 'windows' : 'posix')
 
@@ -109,6 +120,17 @@ export class ProjectFolderPickerModel {
     return normalizedPath.startsWith(prefix)
   }
 
+  /** Whether `path` sits directly in `parentPath` (one level down), so a row in that folder's listing needs no path. */
+  static readonly isDirectChild = (path: string, parentPath: string | undefined): boolean => {
+    if (parentPath === undefined) return false
+    const style = ProjectFolderPickerModel.pathStyleOf(parentPath)
+    const prefix = childPrefix(comparisonPath(parentPath, style))
+    const normalizedPath = comparisonPath(path, style)
+    if (!normalizedPath.startsWith(prefix)) return false
+    const rest = normalizedPath.slice(prefix.length)
+    return rest.length > 0 && !rest.includes('/')
+  }
+
   static readonly initialBrowseTarget = (mode: 'projects' | 'directories' | undefined): { readonly path: undefined } | null =>
     mode === 'directories' ? { path: undefined } : null
 
@@ -124,7 +146,8 @@ export class ProjectFolderPickerModel {
   }
 
   static readonly movePickerSelection = (current: number, count: number, direction: PickerDirection): number => {
-    if (count < 1) return 0
+    if (count < 1) return -1
+    if (current < 0) return direction === 'down' ? 0 : count - 1
     const delta = direction === 'down' ? 1 : -1
     return (current + delta + count) % count
   }
@@ -145,6 +168,27 @@ export class ProjectFolderPickerModel {
         .filter(Boolean)
         .at(-1) ?? canonicalPath,
   })
+
+  /** The folder one level up for an Up button; the crumbs decide, else the path splits on its own separator. */
+  static readonly parentDirectoryPath = (listing: {
+    readonly path: string
+    readonly crumbs: readonly { readonly name: string; readonly path: string; readonly hidden?: boolean }[]
+  }): string | null => {
+    const parent = listing.crumbs.at(-2)?.path
+    if (parent !== undefined) return parent
+    if (listing.path === '/') return null
+    const separator = listing.path.includes('\\') ? '\\' : '/'
+    const trimmed = listing.path.replace(/[\\/]+$/u, '')
+    const index = trimmed.lastIndexOf(separator)
+    if (index > 0) return trimmed.slice(0, index)
+    return separator === '/' ? '/' : null
+  }
+
+  /** The crumbs an Up/breadcrumb row shows: hidden ancestors stay out, and the current folder always ends it. */
+  static readonly visibleCrumbs = (
+    crumbs: readonly { readonly name: string; readonly path: string; readonly hidden: boolean }[],
+  ): readonly { readonly name: string; readonly path: string; readonly hidden: boolean }[] =>
+    crumbs.filter((crumb, index) => !crumb.hidden || index === crumbs.length - 1)
 
   static readonly isPickerTab = (value: string): value is PickerTab => pickerTabs.some(tab => tab === value)
 

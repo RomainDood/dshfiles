@@ -3,6 +3,107 @@
 How to measure: the [`live-performance-audit`](../.agents/skills/live-performance-audit/SKILL.md) skill. Budget:
 250 ms per interaction and per request, on a Host whose event loop is not stalled.
 
+## Client JavaScript parsed at page boot (2026-11-27)
+
+Complaint: the phone over Tailscale was "very very slow"; the live page parsed ~25 MB of decoded client JavaScript
+at every load and the phone probe was CPU-bound (RTT 100 and 250 ms gave the same numbers).
+
+**Cause.** The shell loads every plugin's `client.js` in two concatenated boot bundles. DSH's module loader already
+serves per-plugin lazy chunks (`require.async("./client.<name>.<hash>.js")`, fetched alone and cached immutable), and
+dshx emitted them for `import()` targets, but only for a target that shared no module with its entry; every real view
+shares the dshx client runtime, an API contract or a kit component, so it was silently inlined. On top, the kit
+(`@dshfiles/plugin-ui`) was copied into each bundle (button 56 times, 1.6 MB of copies), and tool-meta parsed the diff
+renderer and shiki for edit cards that start collapsed.
+
+**Fix.** dshx: a chunk reads the modules it shares with its entry from the entry's `__dshxLazyShared` table through
+`require(<owner id>)` (one instance; the table binds only the names chunks read, so the entry stays tree-shaken); a
+chunk's own `import()` targets become sibling chunks unless they share that chunk's modules. The kit's
+`lazyView(() => import(...), { label })` shows nothing for 150 ms, then one quiet loading line, and LoadError with
+Retry when a chunk fails. 18 plugins moved pages, facets and dialogs a page load does not show behind it (each pinned
+by a `bootImports` test); the shared runtime serves the 90 kit modules that two or more boot bundles copied (dshx
+names TypeScript-source modules from its own build and routes the kit's relative imports to the shared copy);
+tool-meta counts lines with the parse-only `diff-parse` and loads the renderer when a hunk opens; component-gallery
+left the `profiles/web` seed.
+
+Same seeded scratch (capture.mjs data), same probes, base `3e5a3324` vs this change:
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Decoded JS at boot | 25.43 MB | 18.07 MB (−29 %) |
+| Transferred (gzip) JS at boot | 7.9 MB | 5.55 MB (−30 %) |
+| Page heap after load | 141–150 MB | 104–111 MB |
+| Boot long tasks, desktop | 9 / 1,912 ms (max 856) | 7 / 1,532 ms (max 596) |
+| Boot long tasks, phone 4× CPU | 28 / 10,354 ms (max 4,309) | 16 / 7,576 ms (max 2,732) |
+| Phone load (RTT 100, 4× CPU) | 13.3 s | 11.9 s |
+| Phone open: title / first message p50 | 1,646 / 2,699 ms | 1,392 / 2,468 ms |
+| Phone open long tasks p50 | 3,460 ms | 3,183 ms |
+| Phone Back: list p50 / long tasks p50 | 2,032 / 2,790 ms | 1,813 / 2,155 ms |
+
+The remaining boot JS: native DSH clients and the shell (~5.7 MB), the shared runtime (2.2 MB: effect, zod, radix,
+the kit), ui-styles' sheet (0.6 MB) and the boot UI of thread-sidebar, rich-composer, chat and workbench. Still
+inlined: schedule and settings-models, whose pages import CSS modules (dshx keeps a chunk that emits CSS in the entry).
+A kit component change now reaches an open page after a refresh: the shared runtime reloads, but consumers keep the
+copies they read from it (class-only changes still hot-reload through ui-styles).
+
+## Scratch DSH Strobe baseline (2026-11-23)
+
+The [four scratch benchmarks](../tooling/dshx/bench/strobe/README.md) passed on
+macOS after fixture seeding moved out of Strobe's `prepare` hook. Strobe already
+has a working CDP connection at that point; Strobe 0.6.0 then opens a second
+connection through Playwright before entering the hook. The November 4 run
+failed at that second connection. On this run the original one-case check
+reached the hook but timed out on a stale project-picker selector. The standalone
+seeder now prepares two short Sessions and one roughly 500 KB transcript; each
+Strobe block uses those fixtures without another CDP client.
+
+Same-build A/A: stock DSH 0.2.2-rc.2, dshfiles `4c0774ed` (102 scratch bundle
+rows), Strobe 0.6.0, Chrome 157.0.8103.79 (1440 × 900 requested window), and
+arm64 macOS 26.6.2 on a 10-core M2 Pro. Six alternating pairs of fresh browser
+launches per case; five measured iterations per launch after Strobe's warmup.
+Page load measures authenticated navigation to a short thread, not browser
+startup. No builds or attribution runs overlapped the timing run. One-minute
+load was 9.43 at the start and 6.16 at the end; a sample during the run reached
+15.51, and Strobe reported 41% CPU busy at preflight.
+
+| Case                       | Primary phase       | A median | A median (paired) | A/A change [Strobe interval] |
+| -------------------------- | ------------------- | -------: | ----------------: | ---------------------------- |
+| Page load to interactive   | `phase.interactive` | 747.8 ms |          748.9 ms | +0.6% [−2.6%, +4.1%]         |
+| Thread switch with history | `phase.switch`      | 141.6 ms |          147.7 ms | +3.4% [−1.8%, +12.4%]        |
+| New thread composer        | `phase.composer`    | 139.6 ms |          138.8 ms | +0.1% [−8.1%, +9.0%]         |
+| Large thread open          | `phase.history`     | 214.3 ms |          214.7 ms | 0.0% [−3.6%, +2.4%]          |
+
+All 24 pairs completed. Strobe's paired intervals (96.9% actual coverage)
+include zero for all four cases. The run gives a same-build baseline and a
+measure of its noise, not proof of ±2% equivalence or a live-GUI SLO. Thread
+switch was the noisiest; rerun on a quieter machine before interpreting small
+changes.
+
+## Editor engine evaluation (2026-11-23)
+
+**Decision for [upstream #137](https://github.com/astahmer/dshfiles/issues/137): keep Monaco 0.57.0 for editing.** Native DSH is an alternative workflow for browsing and preview, not a replacement or a change to default file-link routing. No dependency, layout, or routing change; this does not overlap [#272](https://github.com/astahmer/dshfiles/pull/272). [Reproduce the benchmark and inspect the raw samples](benchmarks/editor-137/README.md).
+
+| Option                                                                                                        | What it covers                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Current editor](../plugins/@dshfiles/editor/README.md)                                                       | Tree, file tabs, source-line navigation, undo and confined Host saves; also thread artifact drafts and revision-checked writes. The [engine loader](../plugins/@dshfiles/editor/src/client-entry.tsx#L53) already defers Monaco until the first editable file. The [single-chunk build](../plugins/@dshfiles/editor/monaco-vite.ts) puts styles, fonts and both workers in that chunk, even when the first file is not JSON.                       |
+| [Native DSH 0.2.2-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.2)         | [0.2.2-alpha.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-alpha.3) added the preview-pane tree and current-file location. The [shipped viewer](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/packages/client/ui-sidebar-documentpreview/README.md) offers paged source, line links for text/code, and rendered formats. It has no edit, save, or undo workflow.                               |
+| [Modern Monaco 0.4.2](https://github.com/esm-dev/modern-monaco/tree/be4d83cee4967d0d222f831b142b5b925e605f2d) | A Shiki/TextMate placeholder can precede editor readiness; better highlighting is a feature to verify, not a speed or quality result. `core` omits bundled grammars/LSP; the full entry bundles common grammars and adds language workers. Both are editor libraries, not substitutes for the plugin's Host writes or tab/draft lifecycle. The default CDN serves assets and can resolve dependency types; neither was allowed in this experiment. |
+
+**Same editor workload:** two generated 241-line TypeScript files (15.5 kB each), Chromium 141 on macOS, loopback, no throttling, five fresh-context/open and same-context reload/open pairs per mode, rotating mode order. Times are median [min–max] in ms. The **source DOM** mark is a matching source-line or Shiki placeholder node plus two `requestAnimationFrame` callbacks; it is not a paint or screenshot metric. **First edit** is real key input accepted by the model (including the test driver's handoff). An already-focused editor can accept input before the two-frame marker, as it did for current Monaco. This was a scratch Vite 8.3.2 build of the pinned plugin engine and Vite rules from `4c0774edaf0995d0639d235e725a1c977622e62f`, not the entire DSH plugin. The fixture starts the static file fetch and engine import in parallel; in production the [editable gate](../plugins/@dshfiles/editor/src/editor-panel.tsx#L170-L184) waits for a ready text document before starting the engine loader. These timings do not include that serial wait or the real DSH startup and Host path. Both modern modes served minified official npm modules on loopback, with an import map for core/LSP and local `tm-grammars@1.31.15`/`tm-themes@1.12.2` assets where needed. Playwright 1.56.1 drove both browsers. Full mode also remapped the worker's bare `typescript` import to a locally built ESM asset from `typescript@6.0.3`.
+
+| Engine              | Cold open responses: MB decoded / gzip (count) | Cold source DOM | Cold first edit | Warm source DOM | Warm first edit |
+| ------------------- | ---------------------------------------------: | --------------: | --------------: | --------------: | --------------: |
+| Current 0.57.0      |                                6.66 / 1.60 (2) |   238 [230–246] |   228 [221–235] |    100 [85–116] |     97 [84–102] |
+| Modern 0.4.2 `core` |                               9.26 / 1.93 (14) |   162 [155–170] |   430 [424–464] |   136 [132–137] |   242 [239–246] |
+| Modern 0.4.2 full   |                              18.39 / 3.67 (17) |   251 [249–266] |   520 [512–542] |   225 [220–227] |   384 [369–389] |
+
+The shared scratch shell transferred 1,976 gzip body bytes in two responses cold (median ready 5–6 ms), 396 bytes in one response warm (6–9 ms), and no editor assets until file open. Open counts include the file, JS, any embedded CSS/fonts/WASM and workers, and fetched themes/grammars and worker modules through network idle. They exclude headers, source maps and save/switch traffic. All desktop warm opens had zero new response-body bytes. Modern `core` reached the source DOM marker 76 ms earlier cold, but accepted the first edit 202 ms later; its tokenized editor DOM marker was 443 ms median. Full mode's larger graph includes a TypeScript service the current engine does not ship. These loopback timings are directional, not live or WAN budgets.
+
+**Native preview, measured separately:** stock RC.2 in a fresh HOME/DSH_HOME with the Documents root set to a synthetic directory. In five fresh Chromium contexts, navigation to the sidebar opener was 896 [810–1,952] ms, with 2.69 MB median HTTP transfer for the whole native page (not a preview bundle) and 2.46 kB decoded WebSocket payload. From the file row to a source-code DOM match plus two animation-frame callbacks: 194 [182–267] ms on the first open, 154 [112–186] ms for the second file in the already-open Files pane. These opens added no static assets in the measured window: median 3.51 kB / three HTTP responses and 0.18 kB decoded WebSocket payload first; 3.10 kB / two responses and 0.27 kB WebSocket payload second. HTTP transfer includes response overhead; WebSocket payload is not wire size. Tree setup precedes the open timer. This is time to read, not time to edit, and the second open is not a same-file HTTP-cache test.
+
+**Behavior:** The desktop fixture proved key input, undo, exact on-disk scratch save, line-40 reveal and a second file in all modes. Suppressing the fixture write while still returning HTTP 204 failed the save assertion (negative control); restoring the write passed. At 390×844 in WebKit, current passed cold/warm in both the original and independent review. Modern `core` originally passed both, and full passed cold but failed warm. On review, `core` warm and full cold each failed the exact-text check after a model-change event. Both modern modes have intermittently reported `Model is disposed!`; the failures are not tied reliably to cold or warm cache. Treat WebKit editing parity as unproven. Native passed desktop keyboard tree navigation/current-file location and 390×844 WebKit tap preview; text input and save keys left the fixture unchanged. Native source-line links are covered by the [pinned upstream journey](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/apps/web/tests/markdown-file-links.e2e.ts), not this local timing journey. No physical iPhone or soft keyboard was tested.
+
+**Gate a future switch:** prove a faster first **edit** cold without a warm regression in the actual DSH build, not just earlier placeholder DOM. Prove DSH file-link routing, undo and view/draft retention across tabs, confined saves and conflict handling, and keyboard/touch/IME behavior at 390 px on WebKit. Package and count all local assets, preserve an offline policy for type lookup and grammars, and resolve the WebKit model-lifecycle error before considering migration.
+
 ## Backdrop scenes (2026-11-15)
 
 Complaint: an animated theme (Snow Pines and others) drove the CPU very high.
@@ -118,6 +219,39 @@ Measured and rejected: keeping the phone list mounted behind the stage. Back no 
 list still re-renders on every pick (`display: none` also makes the virtual rows re-measure on Back). A Back profile
 puts the cost in layout forced by the virtual rows' `measureElement` and the Workbench's `_scrollTabIntoView`, paid by
 any frame that lays the page out.
+
+### Drawer mode on live (2026-11-25)
+
+The owner runs `phoneNavigation: drawer`, where the list is a drawer over the stage and rows stay hidden until
+`Show threads`. The probe assumed the stack (`Back`); it now opens the drawer when `[data-phone-sidebar]` is present,
+scrolls a virtualized row into view before tapping it, and treats `[data-phone-drawer="open"]` plus visible rows as
+the Back list signal (the top bar keeps naming the thread while the drawer is open). Command unchanged otherwise.
+
+Live main build, emulated phone, one row (the run picked one thread; other rows failed their title match):
+
+| Live drawer probe      | Value                    |
+| ---------------------- | ------------------------ |
+| tap → title            | 265 ms                   |
+| tap → first message    | 1565 ms                  |
+| open long tasks        | 16 / 2369 ms (max 355)   |
+| open requests / calls  | 13 / 21                  |
+| Show threads → list    | 234 ms                   |
+| back long tasks        | 3 / 337 ms               |
+| back requests          | 2                        |
+| throttled load → list  | 10152 ms                 |
+| DOM elements           | 2982                     |
+
+Read: the title target is met (1037 ms before the pending-pick fix, 299–313 in scratch, 265 here), and Back is far
+cheaper than the 1126 ms stack baseline. The first message (1565 ms) is still above the 800 ms P2 goal, with 2.4 s of
+long tasks per open: the remaining cost is rendering the opened transcript, not naming the thread. Single-row sample
+under machine load; treat it as directional.
+
+A second run (two rows, same command and setup) widened the picture: title 297 / 506 ms, first message
+2061 / 2244 ms, long tasks 2951 / 4321 ms (max 602–629), DOM 4759 / 4242 elements, 16 / 10 requests and 28 / 16
+calls per open, Show threads → list 288 / 271 ms. Threads with more mounted history push the first message further
+while the title stays cheap; the probe's JSON summary crashed after these rows on a stale `rows` field (fixed).
+Windowed rendering of the transcript (render the last page first, fill earlier turns on scroll) is the remaining P2
+lever, and it is a product choice: scroll-back completeness versus open latency.
 
 ### Duplicate reads per switch and the auto-archive retry (2026-11-16)
 
@@ -2203,4 +2337,203 @@ dominated by rendering the opened thread, so the saved listener time is below it
 
 ```sh
 pnpm --dir plugins/@dshfiles/thread-sidebar exec vitest run src/workbench-palette.test.ts src/sidebar-catalog.client.test.tsx
+```
+
+## Start-up data: labels, settled threads, list columns and event re-reads (2026-11-27)
+
+Round nine, lane D. The live page load (spec measurements, Host PID 56335, read-only) received ~3 MB of start-up API
+data: `session/list` 1.27 MB, `settings/describe` 786 KB in two calls, `settings-shell/bundleLabels` 474 KB,
+`attention/list` 193 KB over 4 calls. Each owner was measured on a scratch DSH built from the branch (`dshx dev up`, all
+owned bundles) with a synthetic corpus shaped like the live one (1,545 Sessions: 280 blank, 1,025 subagent children, 240
+top-level threads; no private text), plus read-only aggregate sizes of the live projection cache and profile.
+
+| Read (page load)                     | Owner and cause                                                                                                   | Before                                         | After                                                        |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
+| `settings-shell/bundleLabels`        | every Loader row's title and description in all eight manifest languages, plus the never-shown package description | 1 call, 480.6 KB, 1.6 s (scratch); 474 KB live | `namespaceLabels`: 1 call, 75.5 KB, 10 ms (scratch, English) |
+| `settings/describe` (core, ×2)       | thread-sidebar kept 1,192 settled ids live (1,025 scratch) in its settings namespace, sent as value and user layer | 2 × 391.5 KB (scratch); 2 × 393 KB live        | 2 × 175.3 KB + one `thread-sidebar-settled/read` 108.2 KB    |
+| `session/list`                       | `tokenUsage` listed for every row; its only row reader (stock ui-subagent lineage) is shadowed by thread-sidebar's  | 1.27 MB live (tokenUsage ~163 KB of it)        | ~1.11 MB live estimate (column dropped)                      |
+| `attention/list`                     | a key read before its event stream connected was read again when it went live (dshx resource store)               | 4 calls, 193 KB live                           | 2 calls expected live; scratch never showed the re-read      |
+
+- **Labels.** The page resolves one fallback chain (core `LocaleRuntime.resolveText`: the active locale's chain, then
+  `en`), so `namespaceLabels({ languages })` keeps those languages and drops the package description and every
+  description `namespaceLabelOf` would not show. Each row resolves to the same title and description per chain
+  (`bundle-labels.test.ts`), and on the scratch the base `bundleLabels` answer (404 rows, 417,682 B) and the new
+  `namespaceLabels` answer (77,196 B) resolve, through `namespaceLabelOf`, to the same 404 rows in order and the same
+  363-entry label map the page installs. A language change reads the new chain (the old snapshot kept the previous
+  language's text).
+- **Settled threads.** They now live in a `thread_settled` storage domain (one record per thread) behind the unchanged
+  `SidebarSettings` service; the page reads them through `thread-sidebar-settled` and `usePreferences` merges them, so
+  the list, the dock and the header read the same set. The legacy fields move once, verified by read-back before they
+  are cleared. The status is one record in a `single`-layout domain: a first per-record version took ~2.5 min to write
+  the scratch scan's 1,025 settles (one file each, machine load 10–30) and held the store's lock meanwhile. Scratch, same
+  1,025 settled threads: 783 KB → 459 KB per load. Live estimate: `settings/describe` drops by ~260 KB per call (~520 KB
+  per load) for one ~110 KB settled read, and no settings write re-sends the settled ids again.
+- **`session/list` columns.** Live projection cache, 1,545 records, state bytes of the eight listed columns: tokenUsage
+  163 KB, userQuestions 172 KB, subagentTiming 112 KB, threadSidebarModelRoute 105 KB, subagent 104 KB,
+  sessionListMetadata 97 KB, promptedTurnCount 67 KB, title 50 KB. Only `tokenUsage` had no rendered row reader. The
+  scratch corpus has no projection checkpoints (cold rows list no columns), so the cut is a live estimate.
+- **Event re-reads.** A first read now waits while one of its push sources is still connecting (at most 1 s from the
+  store's subscription; a source reporting it will not connect releases it at once), so going live performs that read
+  instead of repeating it.
+
+Phone probe on the same scratch (`RTT=100 CPU=4 ROWS=4`, four taps each; before at load 15–25 on 10 cores, after at
+8–11, so the page load difference is mostly the machine):
+
+| Phone probe            | Before   | After    |
+| ---------------------- | -------- | -------- |
+| page load              | 23.2 s   | 14.7 s   |
+| tap → title (p50)      | 1,497 ms | 1,341 ms |
+| tap → first message    | 2,551 ms | 2,413 ms |
+| Back → list (p50)      | 1,663 ms | 1,767 ms |
+| calls per Back (p50)   | 8        | 8        |
+
+Still core (Host gap 99): the second `settings/describe`, `permissionPresets/catalog`, `session/modelCatalog` and
+`web/listProviders` reads after the first `connection/reset`; the schemastery `refs` schema is 141 KB of each
+describe answer. Live after-numbers need a build in the canonical checkout and a user restart (Host halves of
+settings-shell and thread-sidebar).
+
+```sh
+pnpm --dir plugins/@dshfiles/settings-shell exec vitest run src/bundle-labels.test.ts
+pnpm --dir plugins/@dshfiles/thread-sidebar exec vitest run src/settled-store.test.ts src/settled-preferences.client.test.tsx
+pnpm --dir plugins/@dshfiles/session-controller exec vitest run tests/client/session-state-eviction.test.ts
+pnpm --dir tooling/dshx/packages/dshx exec vitest run tests/resource-store.spec.ts tests/resource-react.spec.ts
+```
+
+## Round nine combined (2026-11-27)
+
+Round nine as a whole: `3e5a3324` (the branch before it) against `8dd06c5c` (lazy plugin chunks, the kit served once,
+settled ids out of Settings, lighter start-up data, the Filters panel, lane S's palette fix, upstream merges up to
+`019f6bcf`). Both revisions were built in one JJ workspace
+(`pnpm exec turbo run build --filter='./plugins/@dshfiles/*' --filter=@dshfiles/dshx`). Each leg ran on a fresh scratch
+DSH seeded with the round-five capture fixture (`capture.mjs --skip-build --keep`: three projects, eight threads in
+every state, six Backlog items) and the same probe copies, alternating A1 B1 A2 B2 A3 B3 (2026-11-28, 01:13–01:49).
+Load is the 1-minute `uptime` average on 10 cores before each run.
+
+| Measure                                            | BEFORE `3e5a3324`            | AFTER `8dd06c5c`             | Median pair delta     |
+| -------------------------------------------------- | ---------------------------- | ---------------------------- | --------------------- |
+| Client JS at boot, decoded (5 scripts)             | 25.43 MB (load 6.9)          | 18.23 MB (load 15.7)         | −7.20 MB (−28 %)      |
+| Client JS at boot, transferred                     | 7.93 MB                      | 5.60 MB                      | −2.33 MB (−29 %)      |
+| Page heap after load (GC, 15 s settle) / DOM nodes | 88.5 MB / 2,273              | 68.4 MB / 2,273              | −20.1 MB (−23 %)      |
+| Desktop switch, composer p50 (6 clicks per leg)    | 468, 475, 471 ms             | 455, 469, 456 ms             | −14 ms                |
+| Desktop switch, history p50                        | 489, 499, 500 ms             | 482, 502, 482 ms             | −12 ms                |
+| Desktop switch, long tasks per click p50           | 139, 121, 119 ms             | 123, 118, 119 ms             | −9 ms                 |
+| Palette group `set` calls per desktop click        | 0                            | 0                            | = (546 at `08d1c0aa`) |
+| Phone page load, better of 3 (spread)              | 13.7 s (13.7–14.4)           | 10.9 s (10.9–11.6)           | −2.35 s               |
+| Phone tap → title p50                              | 1,772 ms (1,772–1,835)       | 919 ms (919–950)             | −861 ms               |
+| Phone tap → first message p50                      | 2,627 ms (2,627–3,052)       | 1,944 ms (1,944–2,157)       | −748 ms               |
+| Phone Back → list p50                              | 2,077 ms (2,077–2,563)       | 1,418 ms (1,418–1,569)       | −659 ms               |
+| Phone long tasks per open / per Back p50           | 3,521–3,902 / 2,519–3,153 ms | 2,612–2,648 / 1,765–1,971 ms | −1,106 / −813 ms      |
+| API received in 45 s (`har-capture --seconds 45`)  | 956 KB (load 6.3)            | 553 KB (load 14.0)           | −403 KB (−42 %)       |
+| API calls (POSTs; batches; calls inside)           | 93 (62; 14; 45)              | 94 (61; 13; 46)              | +1                    |
+| Duplicate calls (same method and body; within 1 s) | 21 (7)                       | 21 (6)                       | =                     |
+| `session/list`                                     | 1 call, 7.1 KB               | 1 call, 6.2 KB               | −0.9 KB               |
+| `settings/describe`                                | 2 calls, 351.7 KB            | 2 calls, 353.1 KB            | ≈ (no settled ids)    |
+| `settings-shell/bundleLabels` → `namespaceLabels`  | 1 call, 480.6 KB             | 1 call, 75.3 KB              | −405 KB (−84 %)       |
+| `thread-sidebar-settled/read`                      | (none)                       | 1 call, 0.1 KB               | new                   |
+| `attention/list`                                   | 2 calls, 2.4 KB              | 2 calls, 3.0 KB              | =                     |
+
+Byte, heap and HAR rows were taken once per revision (BEFORE in the first session, 2026-11-27 22:50; AFTER at 01:13);
+they do not depend on load. Timing rows are three legs per revision; the delta column is the median over adjacent
+B/A pairs whose loads are within about 2:
+
+| Pair  | Desktop load B / A               | Phone load B / A | Composer | History | Long tasks | Phone load | Title | First message | Back |
+| ----- | -------------------------------- | ---------------- | -------- | ------- | ---------- | ---------- | ----- | ------------- | ---- |
+| B1/A1 | 11.9 / 13.2                      | 12.0 / 11.1      | −13      | −7      | −16        | −2,817     | −861  | −553          | −605 |
+| B1/A2 | 11.9 / 10.8                      | 12.0 / 10.0      | +1       | +13     | −20        | −2,125     | −853  | −683          | −659 |
+| B2/A2 | 5.8 / 10.8 (dropped for desktop) | 8.7 / 10.0       | (−5)     | (+3)    | (−3)       | −2,231     | −908  | −961          | −758 |
+| B2/A3 | 5.8 / 7.6                        | 8.7 / 7.9        | −19      | −17     | −2         | −2,352     | −885  | −748          | −607 |
+| B3/A3 | 8.9 / 7.6                        | 9.6 / 7.9        | −15      | −17     | 0          | −2,923     | −822  | −895          | −994 |
+
+Desktop runs: `MATCH='^(?!Publish preview|Reconcile Stripe)' switch-probe.mjs 6`. The approval and question threads have
+no composer textbox, so they are skipped. The first session's desktop numbers (BEFORE 818–834 ms) visited them first and
+waited the probe's 30 s timeout on each, so its absolute desktop values do not compare with these. Phone runs:
+`RTT=100 CPU=4 ROWS=6 phone-switch-probe.mjs`, one per leg. No click on AFTER fetched a script.
+
+### The timing regression at `08d1c0aa`: palette actions re-registered on every click (fixed in `8dd06c5c`)
+
+At `08d1c0aa` each desktop click was about 220 ms slower than BEFORE (composer 937–1,072 against 818–834 ms in the
+first session's legs) and phone opens 200–350 ms slower. A counting conditional breakpoint on the command palette's group
+`set` (it never pauses) gave 546 calls (79,989 rows) per click there, against 0 on BEFORE.
+
+- `usePreferences` (`thread-sidebar/src/sidebar-state.tsx`) built `updatePreferences` on `settledStore`, and
+  `useSettledStore()` returned a new `{ api, read }` object on every render, so `updatePreferences` got a new
+  identity on every render.
+- `updatePreferences` is a dependency of `paletteActions` (`sidebar-shell.tsx`), so every SidebarShell render ran
+  `PaletteBridge.addActions(paletteActions)` again. It adds and removes each action as its own broker registry entry, and
+  each one republished the list: 2N full `set` passes per re-registration.
+- CPU profile of three phone thread opens (CPU 4×), self time in that `set`: 600 ms BEFORE, 1,026–1,063 ms at `08d1c0aa`.
+
+Lane S's fix (a stable `updatePreferences`, content-keyed palette registration and one dshx publish per batch) brings
+it to 0 calls per desktop click. On a phone-width resize (390 px and back), the path that already re-registered on
+BEFORE, it takes 284 calls (6,838 rows) against 1,252 (142,714 rows) on BEFORE. That is where most of the phone gain
+above comes from.
+
+### Caveats and what only shows at live scale
+
+- The scratch seed is far smaller than the live profile: 8 threads against 1,545 Sessions, 1,192 settled ids and a
+  1.27 MB `session/list` live. Savings that grow with data cannot show here:
+  - `settings/describe`: about −520 KB per live load (two calls of about −260 KB each, lane D's estimate) for one
+    ~110 KB settled read. Flat on the scratch, which settles nothing.
+  - `session/list`: the dropped `tokenUsage` column is about −163 KB live (1.27 → ~1.11 MB).
+  - `attention/list`: 4 calls live should become 2. The scratch already makes 2 on both revisions.
+- The byte-count savings carry to a live load with the same bundle set: boot JS −7.2 MB decoded and −2.3 MB
+  transferred, and `namespaceLabels` −400 KB (474 KB live). A live profile that still lists component-gallery keeps its
+  share of the JS, because the scratch composes from the `profiles/web` seed.
+- The palette re-registration cost grows with the number of palette actions; the live profile has more of them, so
+  the live gain should be at least the scratch's.
+- The page heap (88.5 → 68.4 MB) is a scratch number; the live page held 179 MB.
+- Loads: timing legs ran at 5.8–13.2; every counted pair is within 2.0 of each other. B2/A2's desktop leg (5.8 / 10.8)
+  is outside that and left out of the desktop medians.
+
+## Zod compilation evaluation: attention storage (2026-11-23)
+
+[Upstream #111](https://github.com/astahmer/dshfiles/issues/111): **keep the current validators**. The live trace receiver
+was receiving, but read-only operation aggregates and the prior attention storage measurements above did not isolate
+validation as a cost. No live load, profiling, or configuration changes were made.
+
+The web seed at `main@origin` (`4c0774ed`) links the storage forks and Thread Sidebar. The workspace catalog and frozen
+install resolve Zod `4.6.6`; there's no separate Zod dependency in the seed manifest. `storage-domain`'s `z.object`
+configuration is Schemastery; record validation invokes the consuming schema's `.parse` on eager open or a lazy
+cache miss. Lazy hydration already avoids eager validation for opted-in per-record domains. The plugin schema search
+also found Schemastery settings and Effect-backed forms (e.g. [Prompt Stash's editor](../plugins/@dshfiles/prompt-stash/src/prompt-editor-form.tsx)):
+those aren't Zod candidates. Client [stored values](../plugins/@dshfiles/plugin-ui/src/hooks/stored-value.ts) already cache decoded reads.
+
+We measured the real [`thread_attention.sessions` schema](../plugins/@dshfiles/thread-sidebar/src/attention-store.ts)
+because the authoritative per-record unit validates the whole table on open. It uses
+[`zodSchemaFromEffect`](../tooling/dshx/packages/dshx/src/api/zod-view.ts): compilation wraps the synchronous callback,
+but doesn't generate code for the underlying Effect decoder. On this Zod pin `z.compile(schema, { strict: true })`
+returns a distinct schema for this adapter. Invalid input falls back to the original parser, so a rejecting callback
+can run twice. Declared async transforms throw in strict compilation and fall back to the original schema without
+`strict`; `parseAsync` isn't a compiled fast path. See the [compiler announcement](https://zod.dev/blog/introducing-z-compile).
+
+The [opt-in benchmark](ade-performance/bench-zod-attention.mjs) checks actual values and fresh output objects for
+1,024 synthetic records, including omitted optional fields and nulls. It checks complete issue arrays (including paths)
+and messages for 67 bad inputs, and compares the `invalid-record` detail and Zod cause from a corrupt JSON-backed unit.
+The disk benchmark times `DomainFacility.open` through the real per-record backend, including file reads, JSON decode,
+record validation and domain construction on success. Fixture creation, close and plugin startup are not timed. The
+OS file cache is warm; this is a local storage operation, not a Host boot or GUI measurement.
+
+| Operation                                 | Standard median | Compiled median | Paired median change (p10–p90) |
+| ----------------------------------------- | --------------: | --------------: | -----------------------------: |
+| Schema selection / one-time compile       |        0.001 ms |        0.772 ms |   +0.771 ms (+0.743 to +2.569) |
+| First valid parse                         |        1.522 ms |        1.293 ms |   −0.126 ms (−0.493 to +0.329) |
+| Cold total, compile plus first parse      |        1.523 ms |        2.065 ms |   +0.637 ms (+0.232 to +4.463) |
+| Warm isolated parse, valid                |    1.153 µs/row |    1.211 µs/row |       −3.2% (−20.2% to +33.3%) |
+| Warm isolated parse, invalid              |   21.871 µs/row |   23.547 µs/row |        +8.5% (+4.3% to +15.0%) |
+| Warm isolated parse, 5.9% invalid         |    2.244 µs/row |    2.309 µs/row |        +2.9% (−1.7% to +18.4%) |
+| Warm JSON domain open, valid              |       27.503 ms |       27.785 ms |         +0.6% (−4.6% to +5.4%) |
+| Warm JSON domain open, one corrupt record |       31.725 ms |       34.453 ms |        +4.9% (−9.3% to +27.3%) |
+
+Node 24.11.1, macOS arm64; 1-minute load averaged 18.14 on 10 logical cores at run start. Eight cold pairs use fresh
+Node processes and exclude imports. After warm-up, 16 parse pairs and 20 open pairs use seeded, balanced arm order;
+each parse pair shares the same shuffled inputs. Paired changes are computed per pair, not from the two arm medians.
+These noisy measurements don't rule out a small gain elsewhere, but show no repeatable end-to-end saving here.
+Revisit only when live aggregate evidence identifies a validation cost and the actual operation shows a meaningful gain
+with unchanged output, failure, and callback behavior.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec turbo run build --filter=@dshfiles/dshx
+node --experimental-transform-types docs/ade-performance/bench-zod-attention.mjs --check
+node --experimental-transform-types docs/ade-performance/bench-zod-attention.mjs
 ```

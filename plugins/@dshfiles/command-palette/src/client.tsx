@@ -9,11 +9,14 @@ import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SidebarRootComponentProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { WorkspaceBrowserProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
+import { ChatFocusModel } from '@dshfiles/chat/chat-focus'
+import { sessionSearchApi } from '@dshfiles/session-search/search-api'
 import { dshxRegistryApi } from '@dshfiles/dshx/api'
-import { ClientTools, Command, createApiClient, createRegisteredApiClient, defineClient, useSettings } from '@dshfiles/dshx/client'
-import { PaletteRules } from './palette.js'
+import { ClientTools, Command, createApiClient, createRegisteredApiClient, defineClient, useRegistry, useSettings } from '@dshfiles/dshx/client'
+import { PaletteRules, type ThreadCandidate } from './palette.js'
 import { paletteSettings, type PaletteSettings } from './settings.js'
 import { askDsh } from './ask-dsh.js'
+import { MessageSearchSource, type MessageSearch } from './message-search-source.js'
 import { createThreadContentSearch } from './thread-content-source.js'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { EntityLabels } from '@dshfiles/plugin-ui/hooks/entity-labels'
@@ -24,6 +27,8 @@ import { ContributedCommandsModel } from './contributed-commands.js'
 import {
   CommandPalette,
   PaletteActions,
+  PaletteProjectColors,
+  PaletteThreadStatuses,
   type CommandPaletteState,
   type PaletteAction,
   type PaletteActionContext,
@@ -37,6 +42,12 @@ import { ThreadPalette } from './thread-palette.js'
 const defaultSettings: PaletteSettings = paletteSettings.schema({})
 
 /** The web new-thread chord (plan Q2 T2.5): Cmd+T and Cmd+N belong to the browser tab. */
+const noStatusSnapshot = (): null => null
+const noStatusSubscribe =
+  (_listener: () => void): (() => void) =>
+  () =>
+    undefined
+
 const NEW_THREAD_CHORD = 'Mod+Shift+O'
 /** Sent by the composer (rich-composer's InputBar) when a send should be followed by a fresh new-thread draft. */
 const START_NEW_THREAD_EVENT = 'dshfiles:start-new-thread'
@@ -48,6 +59,7 @@ interface PaletteOverlayProps extends PropsRuntime<'shell.overlay'>, PropsLocale
   readonly useWorkspaces: WorkspaceBrowserProps['useWorkspaces']
   readonly themeStore: SnapshotStore<ThemeSnapshot>
   readonly searchContent: (query: string, signal: AbortSignal) => Promise<readonly { readonly sessionId: string; readonly snippet: string }[]>
+  readonly searchMessages: MessageSearch
   readonly openSession: (sessionId: SessionSummary['id']) => void
   readonly openWorkspace: (workspaceId: WorkspaceView['workspaceId']) => Promise<void>
   /** Create a fresh thread for one Ask DSH question, send it, then open the thread. */
@@ -171,7 +183,24 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
     [archivedSessionIds, projectTitleOf, sessions, sessionsById, workspaceBySession, workspacePathById],
   )
   const threads = useMemo(() => threadEntries.map(entry => entry.thread), [threadEntries])
-  const threadsScope = (useSettings(paletteSettings).value ?? defaultSettings).threadsScope
+  // The thread list resolves project colours (a picked colour, else its own palette); the palette borrows the latest source.
+  const projectColorSource = useRegistry(PaletteProjectColors).at(-1)
+  const projectColorOf = useMemo(() => {
+    if (projectColorSource === undefined) return undefined
+    const repositoryById = new Map<string, string | undefined>(threadEntries.map(entry => [entry.thread.id, entry.repository]))
+    return (thread: ThreadCandidate) => projectColorSource.colorOf({ path: repositoryById.get(thread.id), title: thread.project })
+  }, [projectColorSource, threadEntries])
+  // The thread list's status per thread (glyph and word); without a provider rows keep their own running fact.
+  const threadStatusSource = useRegistry(PaletteThreadStatuses).at(-1)
+  const threadStatuses = useSyncExternalStore(
+    threadStatusSource?.subscribe ?? noStatusSubscribe,
+    threadStatusSource?.getSnapshot ?? noStatusSnapshot,
+    threadStatusSource?.getSnapshot ?? noStatusSnapshot,
+  )
+  const threadStatusOf = useMemo(() => (threadStatuses === null ? undefined : (thread: ThreadCandidate) => threadStatuses.get(thread.id)), [threadStatuses])
+  const paletteConfig = useSettings(paletteSettings).value
+  const threadsScope = paletteConfig?.threadsScope ?? defaultSettings.threadsScope
+  const messageSelectBehavior = paletteConfig?.messageSelectBehavior ?? defaultSettings.messageSelectBehavior
   const currentRepository = threadsScope === 'project' ? repositoryOf(askWorkspaceId) : undefined
   const projectThreads = useMemo(
     () => (currentRepository === undefined ? undefined : threadEntries.filter(entry => entry.repository === currentRepository).map(entry => entry.thread)),
@@ -198,6 +227,8 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
       mode={mode}
       threads={threads}
       {...(projectThreads === undefined ? {} : { projectThreads })}
+      {...(projectColorOf === undefined ? {} : { projectColorOf })}
+      {...(threadStatusOf === undefined ? {} : { threadStatusOf })}
       context={context}
       additionalActions={workspaceActions}
       recentLimit={recentLimit}
@@ -214,6 +245,19 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
         backlogUnavailable: props.translate('commandPaletteBacklogUnavailable'),
         recent: props.translate('commandPaletteRecent'),
         threads: props.translate('commandPaletteThreads'),
+        messages: props.translate('commandPaletteMessages'),
+        messagesPlaceholder: props.translate('commandPaletteMessagesPlaceholder'),
+        messagesFilterLabel: props.translate('commandPaletteMessagesFilterLabel'),
+        messagesRoleAll: props.translate('commandPaletteMessagesRoleAll'),
+        messagesRoleAssistant: props.translate('commandPaletteMessagesRoleAssistant'),
+        messagesRoleUser: props.translate('commandPaletteMessagesRoleUser'),
+        messagesEmptyPrompt: props.translate('commandPaletteMessagesEmptyPrompt'),
+        messagesSearching: props.translate('commandPaletteMessagesSearching'),
+        messagesTooShort: props.translate('commandPaletteMessagesTooShort'),
+        messagesUnavailable: props.translate('commandPaletteMessagesUnavailable'),
+        messagesNotOwner: props.translate('commandPaletteMessagesNotOwner'),
+        messagesFailed: props.translate('commandPaletteMessagesFailed'),
+        messagesMore: props.translate('commandPaletteMessagesMore'),
         destinations: props.translate('commandPaletteDestinations'),
         commands: props.translate('commandPaletteCommands'),
         files: props.translate('commandPaletteFiles'),
@@ -259,6 +303,7 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
         askPending: props.translate('commandPaletteAskPending'),
         askSend: props.translate('commandPaletteAskSend'),
         askExit: props.translate('commandPaletteAskExit'),
+        cancel: props.translate('commandPaletteCancel'),
         askFailed: props.translate('commandPaletteAskFailed'),
         contentSearching: props.translate('commandPaletteContentSearching'),
         contentUnavailable: props.translate('commandPaletteContentUnavailable'),
@@ -269,6 +314,7 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
         actionFailed: props.translate('commandPaletteActionFailed'),
       }}
       searchContent={props.searchContent}
+      searchMessages={props.searchMessages}
       onAsk={question => props.askDsh({ question, workspaceId: askWorkspaceId })}
       onBacklogCapture={text => {
         const event = new CustomEvent('dshfiles:backlog-capture', { detail: { text }, cancelable: true })
@@ -277,6 +323,19 @@ const PaletteCatalog = (props: PaletteCatalogProps): JSX.Element => {
       onOpenThread={sessionId => {
         const session = sessions.find(candidate => candidate.id === sessionId)
         if (session !== undefined) props.openSession(session.id)
+      }}
+      onSelectMessage={selection => {
+        const session = sessions.find(candidate => candidate.id === selection.sessionId)
+        if (session === undefined) return
+        MessageSearchSource.applySelection({
+          behavior: messageSelectBehavior,
+          sessionId: session.id,
+          seq: selection.seq,
+          role: selection.role,
+          query: selection.query,
+          openSession: () => props.openSession(session.id),
+          requestFocus: focus => ChatFocusModel.request({ sessionId: session.id, focus }),
+        })
       }}
       onClose={PaletteApi.close}
     />
@@ -351,12 +410,14 @@ export default defineClient({
         return client.findThreads === undefined ? undefined : client.findThreads(input, { signal })
       },
       native: async (query, signal) => {
-        if (typeof ctx.sessions.search !== 'function') throw new Error('Thread content search is unavailable.')
+        if (typeof ctx.sessions.search !== 'function') throw new Error('This DSH cannot search thread content. Update DSH to turn it on.')
         const result = await ctx.sessions.search(query, signal)
-        if (!result.ok) throw new Error('Thread content search failed.')
+        if (!result.ok) throw new Error('Thread content search failed. Search again.')
         return result.value.items.map(item => ({ sessionId: item.sessionId, snippet: item.snippet }))
       },
     })
+    const sessionSearch = createApiClient(ctx, sessionSearchApi)
+    const searchMessages = MessageSearchSource.create({ call: (input, signal) => sessionSearch.searchMessages(input, { signal }) })
     ctx.effect(
       () =>
         ctx.slots.inject('shell.overlay', () =>
@@ -375,6 +436,7 @@ export default defineClient({
                 useWorkspaces={props.useWorkspaces}
                 themeStore={themeStore}
                 searchContent={searchContent}
+                searchMessages={searchMessages}
                 openSession={sessionId => ctx.uiWorkspace.openSession(sessionId)}
                 openWorkspace={workspaceId => ctx.uiWorkspace.openWorkspace(workspaceId)}
                 askDsh={async ({ question, workspaceId }) => {

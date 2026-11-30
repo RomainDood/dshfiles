@@ -1,5 +1,5 @@
 import type { ApiMethodOptions, ApiToolExposure } from '@dshfiles/dshx/api'
-import { defineApi, method as defineMethod } from '@dshfiles/dshx/api'
+import { defineApi, event, method as defineMethod } from '@dshfiles/dshx/api'
 import {
   jjRepositoriesEffectSchema,
   jjRevisionEffectSchema,
@@ -29,6 +29,10 @@ import {
   projectBookmarkOutputSchema,
   projectsOutputSchema,
   setProjectBookmarkInputSchema,
+  bookmarkConflictInputSchema,
+  bookmarkConflictOutputSchema,
+  resolveBookmarkConflictInputSchema,
+  resolveBookmarkConflictOutputSchema,
   provisionInputSchema,
   provisionOutputSchema,
   queuedAtOutputSchema,
@@ -100,7 +104,9 @@ const landResultSchema = Schema.Struct({
   agentAsked: Schema.Boolean,
 })
 export type LandResult = typeof landResultSchema.Type
-export type { CheckoutPlanView, LandImpactView, UpdateCheckView, UpdateJobView } from './dsh-update-model.js'
+export type { CheckoutPlanView, LandImpactView, TextSegment, UpdateCheckView, UpdateJobView } from './dsh-update-model.js'
+/** Update DSH's pure wording (headline, status facts, code runs) for the Settings section other plugins draw. */
+export { DshUpdateModel } from './dsh-update-model.js'
 
 export type WorkspaceSyncView = typeof workspaceSyncSchema.Type
 export type WorkspaceSetupTask = typeof workspaceSetupTaskSchema.Type
@@ -114,7 +120,7 @@ export const threadWorkspaceName = threadWorkspaceNameEffect
 const cleanupRequestSchema = Schema.Struct({
   path: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
   olderThanHours: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(24 * 90)),
-  kinds: Schema.Array(cleanupKindSchema).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+  kinds: Schema.Array(cleanupKindSchema).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
   targets: Schema.optional(Schema.Array(cleanupTargetSchema).check(Schema.isMaxLength(500))),
 })
 
@@ -143,7 +149,7 @@ const cleanupWorkspaceSchema = Schema.Struct({
   repoRoot: Schema.String,
   name: Schema.String,
   path: Schema.String,
-  kind: Schema.Literals(['empty', 'integrated', 'merged', 'secondary']),
+  kind: Schema.Literals(['empty', 'integrated', 'merged', 'stale', 'secondary']),
   lastUsedAt: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
   missing: Schema.Boolean,
   /** Other bookmarks that each hold all of this workspace's work: why a workspace with revisions is removable. */
@@ -321,6 +327,30 @@ export const jjIntegrationApi = defineApi({
         'Choose the main branch of the project holding a path, as Settings › Projects does: new thread workspaces start from it, Land advances it, and source control and Changes compare against it. `bookmark: null` removes the choice so dsh.project.json, origin’s default branch or the global setting decide again (reverse it the same way). Returns the new resolution. Call only when the user asked to change that project’s main branch.',
       tool: { name: 'jj_set_project_bookmark', render: output => renderProjectBookmark(output) },
     }),
+    bookmarkConflict: method({
+      input: bookmarkConflictInputSchema,
+      output: bookmarkConflictOutputSchema,
+      description:
+        'The revisions a bookmark of the project holding a path points at while it is conflicted (default: the project’s main branch), each with its full commit id and first description line; empty targets when it points at one revision. A conflicted main branch is why a thread workspace was refused. Read-only.',
+      tool: {
+        name: 'jj_bookmark_conflict',
+        readOnly: true,
+        render: output =>
+          output.targets.length === 0
+            ? `${output.bookmark} is not conflicted.`
+            : [
+                `${output.bookmark} is conflicted:`,
+                ...output.targets.map(target => `${target.commitId.slice(0, 12)} · ${target.summary || '(no description)'}`),
+              ].join('\n'),
+      },
+    }),
+    resolveBookmarkConflict: method({
+      input: resolveBookmarkConflictInputSchema,
+      output: resolveBookmarkConflictOutputSchema,
+      description:
+        'Point a conflicted bookmark of the project holding a path at one of the revisions it holds (a full commit id from jj_bookmark_conflict), as the refused thread workspace’s Choose revision dialog does; the other revisions stay in the repository but leave the bookmark. Refuses a bookmark that is no longer conflicted and any revision it does not hold. Requires confirm: true. Call only when the user chose which revision to keep; never pick one yourself. The way back to the conflicted bookmark is `jj undo` in the project; `jj bookmark set <name> -r <commit>` keeps another of its revisions instead.',
+      tool: { name: 'jj_resolve_bookmark_conflict', render: output => `${output.bookmark} now points at ${output.commitId.slice(0, 12)}.` },
+    }),
     repositories: method({
       input: Schema.Struct({
         /** Keep only the newest revisions of each thread and add `unlandedSummary`; `threadAt` reads one thread in full. */
@@ -328,7 +358,7 @@ export const jjIntegrationApi = defineApi({
       }),
       output: jjRepositoriesEffectSchema,
       description:
-        'List jj repositories and their thread workspaces: each thread workspace’s name, path, owning Sessions, finished state, pending revisions, how far behind the bookmark it is, and whether it can be integrated right now. The view may be stale while a refresh runs; read-only.',
+        'List jj repositories and their thread workspaces: each thread workspace’s name, path, owning Sessions, finished state, pending revisions, how far behind the bookmark it is, whether that work is stale, and whether it can be integrated right now. The view may be stale while a refresh runs; read-only.',
       tool: {
         name: 'jj_thread_repositories',
         readOnly: true,
@@ -342,6 +372,7 @@ export const jjIntegrationApi = defineApi({
                     thread.finished ? 'finished' : undefined,
                     thread.missing ? 'missing workspace' : undefined,
                     thread.canRebase === true ? 'can rebase' : thread.canRebase === false ? 'blocked' : 'activity unknown',
+                    thread.stale === true ? 'stale' : undefined,
                     (thread.unlandedSummary?.total ?? thread.unlanded.length) === 0
                       ? 'no pending revisions'
                       : `${String(thread.unlandedSummary?.total ?? thread.unlanded.length)} pending`,
@@ -584,7 +615,7 @@ export const jjIntegrationApi = defineApi({
       input: Schema.Struct({ ...cleanupRequestSchema.fields, apply: Schema.Boolean }),
       output: cleanupResultSchema,
       description:
-        'Remove idle workspaces, then abandon empty undescribed revisions nothing builds on. A thread workspace qualifies when it is of a listed kind (empty: never landed; integrated: landed, or all its work held by one other local bookmark, named in integratedInto and kept), unused longer than olderThanHours, with no live, waiting or unreadable Session and no queued integration. Secondary JJ checkouts are opt-in: a present one must be idle and clean with no unlanded work, outside the primary checkout and threads directory; a missing one is only forgotten, its path never deleted. untracked removes threads-directory entries no workspace owns. targets limits removal to matching preview rows. Working-copy files are snapshotted first; unlanded work is never forced. apply: false previews; apply: true only when the user asked to clean up.',
+        'Remove idle workspaces, then abandon empty undescribed revisions nothing builds on. A thread workspace qualifies when it is of a listed kind (empty: never landed; integrated: landed, or all its work held by one other local bookmark, named in integratedInto and kept; stale: pending work the bookmark moved past and nobody changed for the stale window, only ever removed when stale is listed), unused longer than olderThanHours, with no live, waiting or unreadable Session and no queued integration. Secondary JJ checkouts are opt-in: a present one must be idle and clean with no unlanded work, outside the primary checkout and threads directory; a missing one is only forgotten, its path never deleted. untracked removes threads-directory entries no workspace owns. targets limits removal to matching preview rows. Working-copy files are snapshotted first; unlanded work is never forced except stale work the stale kind selected. apply: false previews; apply: true only when the user asked to clean up.',
       tool: { name: 'jj_thread_cleanup', render: renderCleanup },
     }),
     startCleanup: method({
@@ -625,6 +656,16 @@ export const jjIntegrationApi = defineApi({
             })
             .join('\n') || 'No thread-workspace removal has run.',
       },
+    }),
+  },
+  events: {
+    // Round three item 28: an open thread header shows Land within a second of `jj describe`, instead of on its poll.
+    repositoryChanged: event({
+      schema: Schema.Struct({
+        paths: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(Schema.isMaxLength(2_000)),
+      }),
+      description:
+        'A jj operation changed a repository (a describe, a new revision, a rebase, a land): `paths` are the thread workspaces it holds. Read those threads again.',
     }),
   },
 })

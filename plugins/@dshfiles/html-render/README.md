@@ -1,6 +1,6 @@
 # @dshfiles/html-render
 
-![Agent-published HTML page as a sandboxed card](docs/screenshots/html-page-card.png)
+![HTML page from the agent as a card](docs/screenshots/html-page-card.png)
 
 The `html_render` agent tool publishes a self-contained HTML page — a chart, a mockup, a table — and `html_preview` shows
 an HTML file from the thread's workspace; the chat transcript shows either as a card instead of a tool row:
@@ -15,6 +15,10 @@ Built with dshx (no port). The idea comes from t3code's visual replies (`plans/t
 vendored from it.
 
 Run `pnpm build`, `pnpm test` and `pnpm typecheck` from this package.
+
+The three tools are declared to every Session instead of hiding behind `@dshfiles/tool-search`'s discovery: the
+plugin publishes a `toolSearchVisibility` declaration while it loads (see that plugin's README). Without
+`@dshfiles/tool-search` the declaration is a no-op and the tools stay registered globally as before.
 
 ## The tool
 

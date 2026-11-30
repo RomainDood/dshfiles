@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { mkdtempSync, promises as fsPromises, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -20,6 +20,7 @@ import {
 } from '@earendil-works/pi-ai'
 import * as Schema from 'effect/Schema'
 import { ClaudeAccountModel } from './claude-account.js'
+import { MCP_BRIDGE_SOURCE, bridgeCallSchema, CliBridge } from './cli-bridge.js'
 import { AiAccountsSchema } from './effect-schema.js'
 
 /**
@@ -42,60 +43,51 @@ const MAX_PROCESSES = 6
 /** Held tool calls wait for DSH, which may run a tool for hours. */
 const MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60_000
 
-/** Stdio MCP server run by the CLI: lists DSH's tools from a file and forwards each call over a unix socket. */
-const MCP_BRIDGE_SOURCE = `
-import { createConnection } from 'node:net'
-import { readFileSync } from 'node:fs'
-import { createInterface } from 'node:readline'
-const [toolsFile, socketPath] = process.argv.slice(1)
-const tools = JSON.parse(readFileSync(toolsFile, 'utf8'))
-const send = message => process.stdout.write(JSON.stringify(message) + '\\n')
-const socket = createConnection(socketPath)
-socket.setEncoding('utf8')
-// The bridge lives only as long as its claude process (stdin) and the Host (the pipe): either ending stops it, so a
-// cancelled turn never leaves it running in, and locking, its working directory.
-socket.on('close', () => process.exit(0))
-socket.on('error', () => process.exit(0))
-let buffer = ''
-socket.on('data', chunk => {
-  buffer += chunk
-  let newline
-  while ((newline = buffer.indexOf('\\n')) >= 0) {
-    const reply = JSON.parse(buffer.slice(0, newline))
-    buffer = buffer.slice(newline + 1)
-    send({ jsonrpc: '2.0', id: reply.id, result: { content: reply.content, isError: reply.isError } })
-  }
-})
-createInterface({ input: process.stdin }).on('line', line => {
-  if (line.trim() === '') return
-  const request = JSON.parse(line)
-  if (request.method === 'initialize')
-    return send({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'dsh', version: '1' } } })
-  if (request.method === 'tools/list') return send({ jsonrpc: '2.0', id: request.id, result: { tools } })
-  if (request.method === 'tools/call') return socket.write(JSON.stringify({ id: request.id, name: request.params.name, arguments: request.params.arguments ?? {} }) + '\\n')
-  if (request.id !== undefined) send({ jsonrpc: '2.0', id: request.id, result: {} })
-}).on('close', () => process.exit(0))
-`
+/**
+ * DSH's tools reach Claude Code only through MCP, so the CLI exposes them as `mcp__dsh__<name>` and rejects a bare
+ * name itself: "No such tool available". A model reading its own compacted summary called the bare names it saw there,
+ * and every one of those calls failed. The bridge cannot change the CLI's rejection, so it states the mapping wherever
+ * it controls the prompt (system prompt, replay of an older conversation) and corrects the next turn when the CLI
+ * reports one anyway.
+ */
+const toolNameRules = (tools: readonly Tool[]): string =>
+  [
+    '## Calling DSH tools',
+    `Every DSH tool is an MCP tool on the \`${MCP_SERVER_NAME}\` server: call it by its full name, \`${MCP_TOOL_PREFIX}<name>\`. A bare name such as bash is not a tool, and Claude Code rejects it with "No such tool available" instead of running anything.`,
+    `Available: ${tools.map(tool => `${MCP_TOOL_PREFIX}${tool.name}`).join(', ')}`,
+    'This holds for names copied from a conversation summary too: a summary that shows `bash` still means `mcp__dsh__bash`.',
+  ].join('\n')
 
-/** One line the CLI or the bridge wrote, decoded; a non-JSON line (a warning, a stray log) fails like a malformed one. */
-const decodeJsonLine = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, line: string) => {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(line)
-  } catch {
-    parsed = undefined
-  }
-  return AiAccountsSchema.decodeResult(schema, parsed)
+/** A tool result block as text or as content blocks, which are the two shapes the CLI writes. */
+const cliToolResultPartSchema = Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) })
+
+/** A tool result the CLI produced itself, including the rejection of a tool name it does not expose. */
+const cliToolResultBlockSchema = Schema.Struct({
+  type: Schema.String,
+  is_error: Schema.optional(Schema.Boolean),
+  content: Schema.optional(Schema.Union([Schema.String, Schema.Array(cliToolResultPartSchema)])),
+})
+
+/** Bare tool names the CLI answered with "No such tool available", which it reports as an error tool result. */
+const rejectedToolNames = (blocks: readonly (typeof cliToolResultBlockSchema.Type)[]): readonly string[] =>
+  blocks.flatMap(block => {
+    if (block.type !== 'tool_result' || block.is_error !== true) return []
+    return [...toolResultText(block.content).matchAll(/No such tool available:?\s*([\w-]+)/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
+  })
+
+type ToolResultContent = NonNullable<(typeof cliToolResultBlockSchema.Type)['content']>
+
+const isTextParts = (content: ToolResultContent): content is readonly (typeof cliToolResultPartSchema.Type)[] => Array.isArray(content)
+
+/** A tool result's text: one string, or content blocks carrying one. */
+const toolResultText = (content: ToolResultContent | undefined): string => {
+  if (content === undefined) return ''
+  if (isTextParts(content)) return content.flatMap(part => (part.text === undefined ? [] : [part.text])).join('\n')
+  return content
 }
 
 /** A tool_use block's streamed input: JSON text holding an object. */
 const toolInputSchema = Schema.Record(Schema.String, Schema.Json)
-
-const bridgeCallSchema = Schema.Struct({
-  id: Schema.Union([Schema.String, Schema.Number]),
-  name: Schema.String,
-  arguments: Schema.Record(Schema.String, Schema.Unknown),
-})
 
 const contentBlockSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('text') }),
@@ -138,6 +130,11 @@ type StreamEvent = typeof streamEventSchema.Type
 
 const cliLineSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal('stream_event'), event: Schema.Unknown }),
+  // A turn of tool results the CLI wrote itself, which is where a rejected tool name is reported.
+  Schema.Struct({
+    type: Schema.Literal('user'),
+    message: Schema.Struct({ content: Schema.Array(cliToolResultBlockSchema) }),
+  }),
   Schema.Struct({
     type: Schema.Literal('result'),
     is_error: Schema.optional(Schema.Boolean),
@@ -178,6 +175,10 @@ interface Session {
   phase: SessionPhase
   /** Events emitted with no stream listening wait here. */
   readonly backlog: CliEvent[]
+  /** The DSH tools this process exposes, so a call made without the MCP prefix can be recognised as one of them. */
+  readonly toolNames: ReadonlySet<string>
+  /** Tool-name corrections the CLI's own rejections queued, sent with the next turn. */
+  readonly hints: string[]
   /** Tool calls Claude made through the bridge, by tool_use id, plus calls not yet matched to an id. */
   readonly held: Map<string, HeldCall>
   readonly unmatchedCalls: { readonly name: string; readonly argumentsJson: string; readonly bridgeId: string | number; readonly socket: Socket }[]
@@ -192,15 +193,11 @@ const actionableFailure = (message: string, configDir: string): string =>
     ? `Claude Code is not signed in for this account. Sign in again from AI Accounts, or run: ${ClaudeAccountModel.claudeLoginHint(configDir)}. Then retry. (${message})`
     : message
 
-const fingerprint = (json: string): string => createHash('sha256').update(json).digest('hex').slice(0, 16)
-
 const effortFor = (reasoning: SimpleStreamOptions['reasoning']): string | undefined => {
   if (reasoning === undefined) return undefined
   if (reasoning === 'minimal') return 'low'
   return reasoning
 }
-
-const toMcpTool = (tool: Tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })
 
 const userBlocks = (content: string | readonly (TextContent | ImageContent)[]) =>
   !Array.isArray(content)
@@ -210,40 +207,6 @@ const userBlocks = (content: string | readonly (TextContent | ImageContent)[]) =
           ? { type: 'text', text: block.text }
           : { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } },
       )
-
-const toolResultContent = (content: readonly (TextContent | ImageContent)[]) =>
-  content.map(block => (block.type === 'text' ? { type: 'text', text: block.text } : { type: 'image', data: block.data, mimeType: block.mimeType }))
-
-/** Plain-text rendering of a transcript a new process must pick up, since stream-json input takes only user turns. */
-const renderTranscript = (messages: TranscriptContext['messages']): string => {
-  const lines: string[] = []
-  for (const message of messages) {
-    if (message.role === 'user')
-      lines.push(
-        `<user>\n${!Array.isArray(message.content) ? message.content : message.content.map(block => (block.type === 'text' ? block.text : '[image]')).join('\n')}\n</user>`,
-      )
-    if (message.role === 'assistant')
-      for (const block of message.content) {
-        if (block.type === 'text') lines.push(`<assistant>\n${block.text}\n</assistant>`)
-        if (block.type === 'toolCall') lines.push(`<tool_call name="${block.name}" id="${block.id}">${JSON.stringify(block.arguments)}</tool_call>`)
-      }
-    if (message.role === 'toolResult')
-      lines.push(
-        `<tool_result name="${message.toolName}" id="${message.toolCallId}"${message.isError ? ' error="true"' : ''}>\n${message.content.map(block => (block.type === 'text' ? block.text : '[image]')).join('\n')}\n</tool_result>`,
-      )
-  }
-  return lines.join('\n')
-}
-
-/**
- * First index of the trailing run of user messages DSH appends for one step. One CLI turn answers all of them
- * together, because the CLI treats every stdin line as a prompt of its own.
- */
-const trailingUserStart = (conversation: readonly { readonly role: string }[]): number => {
-  let start = conversation.length
-  while (start > 0 && conversation[start - 1]?.role === 'user') start -= 1
-  return start
-}
 
 export class ClaudeCliSessions {
   private readonly sessions = new Map<string, Session>()
@@ -338,11 +301,13 @@ export class ClaudeCliSessions {
     const system = getCurrentSystemPrompt(messages)
     const tools = getCurrentTools(messages)
     const effort = effortFor(streamOptions?.reasoning)
-    const signature = fingerprint(JSON.stringify({ model: model.id, provider: model.provider, system, tools: tools.map(toMcpTool), effort }))
+    const signature = CliBridge.fingerprint(
+      JSON.stringify({ model: model.id, provider: model.provider, system, tools: tools.map(CliBridge.toMcpTool), effort }),
+    )
     // Title, compaction and memory requests share the Session id but not its opening, so they get processes of their own.
     const firstUser = messages.find(message => message.role === 'user')
     const firstSystem = messages.find(message => message.role === 'system')
-    const key = `${streamOptions?.sessionId ?? ''}:${model.provider}:${fingerprint(JSON.stringify([firstSystem?.content ?? '', firstUser ?? '']))}`
+    const key = `${streamOptions?.sessionId ?? ''}:${model.provider}:${CliBridge.fingerprint(JSON.stringify([firstSystem?.content ?? '', firstUser ?? '']))}`
     const existing = this.sessions.get(key)
     if (existing !== undefined && this.continues(existing, signature, messages)) {
       // Map order is recency order for eviction.
@@ -361,23 +326,30 @@ export class ClaudeCliSessions {
     const session = this.spawn({ key, signature, model, system, tools, effort, provider: model.provider })
     this.sessions.set(key, session)
     const conversation = messages.filter(message => message.role !== 'system')
-    const pendingStart = trailingUserStart(conversation)
+    const pendingStart = CliBridge.trailingUserStart(conversation)
     const pending = conversation.slice(pendingStart).filter(message => message.role === 'user')
     const earlier = conversation.slice(0, pendingStart)
-    const opening = earlier.length === 0 ? [] : [{ type: 'text', text: `The conversation so far, which you are continuing:\n${renderTranscript(earlier)}` }]
+    const opening =
+      earlier.length === 0
+        ? []
+        : [{ type: 'text', text: `The conversation so far, which you are continuing:\n${CliBridge.renderTranscript(earlier)}\n\n${toolNameRules(tools)}` }]
     const blocks =
       pending.length === 0
         ? [...opening, { type: 'text', text: 'Continue from where the conversation stopped.' }]
         : [...opening, ...pending.flatMap(message => userBlocks(message.content))]
     this.send(session, blocks)
     session.synced = messages.length
-    session.lastFingerprint = fingerprint(JSON.stringify(messages.at(-1) ?? ''))
+    session.lastFingerprint = CliBridge.fingerprint(JSON.stringify(messages.at(-1) ?? ''))
     return session
   }
 
   private continues(session: Session, signature: string, messages: TranscriptContext['messages']): boolean {
     if (session.phase.kind === 'dead' || session.signature !== signature || messages.length < session.synced) return false
-    if (session.synced > 0 && fingerprint(JSON.stringify(messages[session.synced - 1] ?? '')) !== session.lastFingerprint) return false
+    // Between steps nothing asked the CLI for output, so a streamed event waiting here comes from a CLI turn no step
+    // owns. Handing it to this step answered the previous request instead of this one, and the process's own history
+    // now holds an exchange DSH never saw: a new process replays the transcript instead.
+    if (session.backlog.some(event => event.kind === 'stream')) return false
+    if (session.synced > 0 && CliBridge.fingerprint(JSON.stringify(messages[session.synced - 1] ?? '')) !== session.lastFingerprint) return false
     let produced = session.produced
     for (const message of messages.slice(session.synced)) {
       if (message.role === 'system') return false
@@ -390,30 +362,57 @@ export class ClaudeCliSessions {
   }
 
   /**
-   * Hand the process what DSH added since the last step: tool results release held calls, then every user message of
-   * this step becomes ONE CLI turn. One stdin line is one request to Claude, so sending each message separately made
-   * the CLI answer each in its own turn; only the first reply belonged to the step, and the rest waited in the backlog
-   * and were then shown as the answer to the next prompt (a question already answered looked asked again).
+   * Hand the process what DSH added since the last step, as ONE CLI turn. One stdin line is one request to Claude, so
+   * anything sent beside the turn already running gets an answer of its own; only one reply belongs to the step, and
+   * the other waited in the backlog and was then shown as the answer to the next prompt, shifting the conversation by
+   * one. So every user message of a step goes in one stdin line, and when the step also carries tool results (the
+   * running CLI turn waits on them), the user messages ride inside the last tool result instead of a stdin line.
    */
   private feed(session: Session, messages: TranscriptContext['messages']): void {
     const added = messages.slice(session.synced)
-    for (const message of added) {
-      if (message.role === 'toolResult') this.answer(session, message.toolCallId, { content: toolResultContent(message.content), isError: message.isError })
-    }
+    const results = added.filter(message => message.role === 'toolResult')
     const pending = added.filter(message => message.role === 'user')
-    if (pending.length > 0)
+    if (results.length === 0)
       this.send(
         session,
         pending.flatMap(message => userBlocks(message.content)),
       )
+    const arrived =
+      results.length === 0 || pending.length === 0
+        ? []
+        : [
+            {
+              type: 'text',
+              text: '<user_message_during_turn>\nThe user sent the following message while this tool ran. It is from the user, not tool output; take it into account as you continue.',
+            },
+            ...pending.flatMap(message =>
+              CliBridge.toolResultContent(!Array.isArray(message.content) ? [{ type: 'text', text: message.content }] : message.content),
+            ),
+            { type: 'text', text: '</user_message_during_turn>' },
+          ]
+    results.forEach((message, index) => {
+      const content = CliBridge.toolResultContent(message.content)
+      this.answer(session, message.toolCallId, {
+        content: index === results.length - 1 ? [...content, ...arrived] : content,
+        isError: message.isError,
+      })
+    })
     session.produced = 0
     session.synced = messages.length
-    session.lastFingerprint = fingerprint(JSON.stringify(messages.at(-1) ?? ''))
+    session.lastFingerprint = CliBridge.fingerprint(JSON.stringify(messages.at(-1) ?? ''))
   }
 
   private send(session: Session, content: readonly unknown[]): void {
-    if (content.length === 0) return
-    session.child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`)
+    const blocks = [...content, ...session.hints.splice(0).map(text => ({ type: 'text', text }))]
+    if (blocks.length === 0) return
+    session.child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: blocks } })}\n`)
+  }
+
+  /** The CLI rejected a bare tool name: the next turn tells the model the prefix, so it can recover by itself. */
+  private static noteBareName(session: Session, name: string): void {
+    if (name.startsWith(MCP_TOOL_PREFIX) || !session.toolNames.has(name)) return
+    const hint = `Correction: ${name} is not a tool name in this conversation, so Claude Code answered "No such tool available: ${name}" without running it. Call ${MCP_TOOL_PREFIX}${name}.`
+    if (!session.hints.includes(hint)) session.hints.push(hint)
   }
 
   private answer(session: Session, toolUseId: string, result: { readonly content: readonly unknown[]; readonly isError: boolean }): void {
@@ -467,8 +466,8 @@ export class ClaudeCliSessions {
     // Pipe names are machine-wide, so the name is random: another local user cannot claim it first.
     const socketPath =
       process.platform === 'win32' ? `\\\\.\\pipe\\${basename(directory)}-${randomBytes(12).toString('hex')}-bridge` : join(directory, 'bridge.sock')
-    writeFileSync(join(directory, 'tools.json'), JSON.stringify(input.tools.map(toMcpTool)))
-    writeFileSync(join(directory, 'system.md'), input.system)
+    writeFileSync(join(directory, 'tools.json'), JSON.stringify(input.tools.map(CliBridge.toMcpTool)))
+    writeFileSync(join(directory, 'system.md'), `${input.system}\n\n${toolNameRules(input.tools)}`)
     writeFileSync(
       join(directory, 'mcp.json'),
       JSON.stringify({
@@ -524,6 +523,8 @@ export class ClaudeCliSessions {
       lastFingerprint: '',
       produced: 0,
       backlog: [],
+      toolNames: new Set(input.tools.map(tool => tool.name)),
+      hints: [],
       held: new Map(),
       unmatchedCalls: [],
       emittedToolUses: [],
@@ -539,7 +540,7 @@ export class ClaudeCliSessions {
         buffer += chunk
         let newline = buffer.indexOf('\n')
         while (newline >= 0) {
-          const parsed = decodeJsonLine(bridgeCallSchema, buffer.slice(0, newline))
+          const parsed = CliBridge.decodeJsonLine(bridgeCallSchema, buffer.slice(0, newline))
           buffer = buffer.slice(newline + 1)
           if (parsed._tag === 'Success')
             this.matchCall(session, {
@@ -564,12 +565,16 @@ export class ClaudeCliSessions {
     })
     createInterface({ input: child.stdout }).on('line', line => {
       if (line.trim() === '') return
-      const parsed = decodeJsonLine(cliLineSchema, line)
+      const parsed = CliBridge.decodeJsonLine(cliLineSchema, line)
       if (parsed._tag !== 'Success') return
       const value = parsed.success
       if (value.type === 'stream_event' && 'event' in value) {
         const event = AiAccountsSchema.decodeResult(streamEventSchema, value.event)
         if (event._tag === 'Success') emit({ kind: 'stream', event: event.success })
+        return
+      }
+      if (value.type === 'user' && 'message' in value) {
+        for (const name of rejectedToolNames(value.message.content)) ClaudeCliSessions.noteBareName(session, name)
         return
       }
       if (value.type === 'result' && 'is_error' in value && value.is_error === true)
@@ -667,6 +672,7 @@ export class ClaudeCliSessions {
           if (block.type === 'tool_use') {
             if (!block.name.startsWith(MCP_TOOL_PREFIX)) {
               rejectedUses += 1
+              ClaudeCliSessions.noteBareName(session, block.name)
               return
             }
             runnableUses += 1
@@ -703,7 +709,7 @@ export class ClaudeCliSessions {
           if (target.type === 'text') stream.push({ type: 'text_end', contentIndex: block.contentIndex, content: target.text, partial: output })
           if (target.type === 'thinking') stream.push({ type: 'thinking_end', contentIndex: block.contentIndex, content: target.thinking, partial: output })
           if (target.type === 'toolCall') {
-            const parsed = decodeJsonLine(toolInputSchema, block.json === '' ? '{}' : block.json)
+            const parsed = CliBridge.decodeJsonLine(toolInputSchema, block.json === '' ? '{}' : block.json)
             target.arguments = parsed._tag === 'Success' ? parsed.success : {}
             session.emittedToolUses.push({ id: target.id, name: target.name, argumentsJson: JSON.stringify(target.arguments) })
             const pending = session.unmatchedCalls.splice(0)

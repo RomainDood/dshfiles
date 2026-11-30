@@ -1,12 +1,12 @@
 # @dshfiles/backlog
 
-![Share one backlog across Hosts](docs/screenshots/peer-hosts.png)
+![Share one backlog across hosts](docs/screenshots/peer-hosts.png)
 
 ![Conversation and work log in the item timeline](docs/screenshots/item-timeline-lanes.png)
 
 ![Configure remote sync connections and bindings](docs/screenshots/remote-sync-settings.png)
 
-![Retrieve public tweet context into a backlog item](docs/screenshots/tweet-context-enrichment.png)
+![Bring a tweet's text into an item](docs/screenshots/tweet-context-enrichment.png)
 
 ![Configure Jev triage from the Backlog panel](docs/screenshots/jev-settings.png)
 
@@ -15,6 +15,8 @@
 ![Write descriptions and replies like a capture](docs/screenshots/rich-item-text.png)
 
 ![Feed ordered by activity, with idle items sinking](docs/screenshots/activity-feed-and-freshness.png)
+
+![Choose a tag’s colour](docs/screenshots/tag-colors.png)
 
 ![Start a thread from an item](docs/screenshots/start-thread-from-item.png)
 
@@ -48,7 +50,7 @@ idle things sink, and the tracker parts (status, actors, links, search, board) c
 
 Open work: [plans/backlog](../../../plans/backlog/README.md). Shipped design: [docs/redesign.md](docs/redesign.md).
 
-Open the reusable **Backlog** view from navigation or the Workbench chooser. Items, Board, Projects, Shipped, Ready and Inbox remain the page’s own view controls.
+Open the reusable **Backlog** view from navigation or the Workbench chooser. Items, Board, Projects, Shipped, Ready and Triage remain the page’s own view controls.
 
 ## Capture
 
@@ -99,7 +101,7 @@ saving on blur, and takes focus back when the tool is done.
 
 ## Feed, board and freshness
 
-The feed lists pinned items first, then newest activity by default. Use the sort menu on Feed, Inbox or Items to
+The feed lists pinned items first, then newest activity by default. Use the sort menu on Feed, Triage or Items to
 choose last update or creation date; each view remembers its choice across reloads. A chip row above the feed and
 the Items list narrows both to one status or several at once; the picks persist across reloads and `All` clears them.
 Freshness is derived on read and never stored:
@@ -112,7 +114,7 @@ Freshness is derived on read and never stored:
 | `done` / `dropped` | archived after 7 days                       |
 | pinned             | never                                       |
 
-**Agent items** in the header of every view (Feed, Inbox, Items, Board, Projects and the search results) hides
+**Agent items** in the header of every view (Feed, Triage, Items, Board, Projects and the search results) hides
 items an agent captured that you never touched. It is on by default and each view remembers its own choice; its
 badge counts what the current view hides. Editing, moving, commenting on or pinning such an item makes it yours
 and it shows again; one asking for attention or waiting on a triage suggestion always shows. The Host does the
@@ -135,7 +137,7 @@ loaded, a Reveal button beside it shows the value through the Catalog's own reve
 after its configured seconds); the Backlog never stores or receives the value. The Catalog provides that
 control through the `@dshfiles/backlog/secret-link-reveal` contract.
 
-Feed, Inbox, Items, Board, search results and project item groups share Cmd/Ctrl-click toggles and inclusive
+Feed, Triage, Items, Board, search results and project item groups share Cmd/Ctrl-click toggles and inclusive
 Shift-click ranges. Plain clicks keep the existing open behavior and clear the batch. Right-click a selected
 item to apply the menu's counted actions to the entire selection, including the existing explicit permanent-delete
 confirmation. Filter changes and collapsed Items groups remove hidden targets; project overview groups keep separate
@@ -239,7 +241,7 @@ changes and can be reverted), never parsed out of its description.
   month, or any date), the item menu, `backlog_capture` or `backlog_update` `due`. Rows and cards show a chip that warns
   a day ahead and turns red once an open item is past it. Items sorts by due date and groups by **Due date**
   (Overdue, Today, Next 7 days, Later, No due date). Overdue is derived on read from the Host calendar, never stored:
-  an open overdue item lands in the Inbox under its own **Overdue** tab.
+  an open overdue item lands in Triage under its own **Overdue** tab.
 - **Recurring items**: **Repeat** (inspector) or **Make recurring** (item menu) sets `recurrence` to daily, weekly,
   monthly or `cron:<min hour day month weekday>`. When the item reaches done the Host itself creates the next
   occurrence: same title, body, kind, priority, tags, project and parent, criteria unchecked, due one step after the
@@ -278,6 +280,10 @@ changes and can be reverted), never parsed out of its description.
 - **Agent guidance per project**: the project overview in **Projects** holds markdown guidance for agents (settings
   `projectGuidance`, or `backlog_set_project_guidance`). A thread started from items opens its first message with
   their projects' guidance; `backlog_get` returns it with the item and `backlog_ready` with the queue.
+- **Tag colours**: a tag's chips take one of the six identity colours of the active theme (a slot 0–5, so a theme
+  switch recolours them); a tag without a choice keeps the colour hashed from its name. The choice is kept per tag, as
+  items store it, in Backlog settings (`tagColors`, shared by every browser); `backlog_set_tag_color` sets it or, with
+  `slot: null`, returns the default, and `backlog_list` reports the chosen ones in `tagColors`.
 - **Scheduled rules**: **Schedule nightly triage** (item menu, project overview) and `backlog_schedule_rule` create a
   `@dshfiles/project-automations` automation of the item's project whose prompt calls backlog tools, so the backlog
   runs no scheduler of its own. `triage` runs `backlog_triage_backfill` and reports what still waits on you; `recreate`
@@ -346,6 +352,8 @@ Only public status links already present on the item are accepted. Private, dele
 
 ## Starting a thread from an item
 
+![Choose where a thread from an item works](docs/screenshots/start-thread-workspace-choice.png)
+
 Right-click a feed entry, an Items row or a board card (or press **Start thread** in the peek header) to open
 the start-thread dialog. It prefills the item's own project when that path is a registered project, offers the
 other projects plus a bare folder for a project path the registry does not know, and lists every routable
@@ -368,9 +376,16 @@ project workspace or bare folder, an agent handle, an account/model, and the fir
 one Host verb, so a thread an agent starts is the thread the dialog starts. The tool itself does not
 navigate the calling thread.
 
-A thread started from an item always runs in its own workspace of the chosen project, whatever the
+By default a thread started from an item runs in its own workspace of the chosen project, whatever the
 isolate-by-default setting says: work captured in the backlog is independent, so it never shares a checkout
-another thread is editing. The version-control provider that claims the project
+another thread is editing. When the chosen project is a jj or git repository, the dialog's **Workspace** field offers
+the same choices as the New thread row: **New workspace** (from the project's main branch), **Project checkout** (the
+thread edits the project folder itself, nothing is created), or a new workspace that starts from any local bookmark
+(git: branch) or any fetched remote bookmark (`feature@origin`, git `origin/feature`), which the Host fetches again
+before it starts from it. With _One thread per item_ and no project picked, each item keeps its own project, so only
+the workspace-or-checkout choice carries over. Agents pass the same choice to `backlog_start_thread` as `isolate`
+(`false` for the checkout) and `base` (the starting bookmark; refused with `isolate: false` or without a project).
+The version-control provider that claims the project
 ([`@dshfiles/vcs-provider-port`](../vcs-provider-port/README.md)) creates that workspace: `@dshfiles/jj-integration`
 for a jj repository (one `thread-xxxxxx` beside the project), `@dshfiles/git-worktrees` for a plain git repository
 when its `isolate` setting is on. A project no provider claims, or one whose provider keeps isolation off, starts the
@@ -550,6 +565,7 @@ dropping the rest of the draft.
 | `backlog_link_pr`                | write: link a pull request as `fixes` (or `implements`), optionally as a gate, and watch it                                              |
 | `backlog_pull_requests`          | read: an item's pull requests with live state and checks, its linked GitHub issues' state, and when each was last read                   |
 | `backlog_set_project_guidance`   | write: one project's markdown guidance for agents                                                                                        |
+| `backlog_set_tag_color`          | write: one tag's colour slot 0–5 of the theme's identity palette; `slot: null` returns its default                                       |
 | `backlog_schedule_rule`          | write: a project automation that triages the inbox or recreates an item on a schedule                                                    |
 | `backlog_ready`                  | read: the ready queue, urgent first then oldest; `project`, `limit` (20)                                                                 |
 | `backlog_claim`                  | write: claim an item for this thread (delegate, `doing`, thread link, lease); refused while another agent holds it                       |
@@ -602,7 +618,8 @@ sync** lists **connections**, each with its **bindings**:
 
 - A **connection** is one account of one provider (“GitHub – work”, “GitHub – perso”): a name, a `secret:ALIAS`
   reference to its key (empty falls back to the provider's Host variable — `LINEAR_API_KEY`, `GITHUB_TOKEN`/`GH_TOKEN`,
-  then `gh auth token` — and a folder needs none) and an optional API base URL. **Test** names the account it signs in
+  then `gh auth token` — and a folder needs none) and a base URL: optional where the provider has a public API, named
+  and required where it has none (Jira's **Site URL**, Gitea's **Instance URL**). **Test** names the account it signs in
   as and how many containers it sees, never the key; the arrows reorder connections; removing one asks first and drops
   its bindings and their item links (items and remote items stay).
 - A **binding** is one sync flow of a connection: a container (Linear team, `owner/repo`, folder; empty derives it — the
@@ -704,17 +721,20 @@ canonical record shape. A descriptor may list `bindingOptions` (key, label, plac
 text field per option, the binding stores them as `options`, and every call scoped to that binding carries them
 (Notion's property names). `connectionOptions` work the same way one level up: the connection form shows one field per
 option, the connection stores them as `options` (never a key; changing one clears the last Test result), and `identity`
-and every scoped call receive them on `connection.options` (Jira's account email). A handler fails with `BacklogProviderFailed` (its `dshxWireCode` is
+and every scoped call receive them on `connection.options` (Jira's account email). A descriptor's `baseUrl` (label,
+placeholder, required) names the connection's URL field for a provider without a public default: the form shows that
+label and example, waits for the URL before **Test** and **Save**, and saving one without it fails with
+`sync-config-invalid`; without it the field is an optional `API base URL`. A handler fails with `BacklogProviderFailed` (its `dshxWireCode` is
 `backlog-provider-failed`): the backlog calls providers through `HostApis.typed` with that class declared, so its code
 (`not-found`, `rejected`, …), HTTP status and detail arrive intact and the user sees the provider's own recovery
 (“share the page with the integration”, “check the key”) rather than a generic refusal; only a call that never reached
 the provider reads as `transport` or `unsupported`. The backlog lists served providers once a minute; a built-in kind
 wins over one of the same name. The built-ins implement the same in-process `BacklogProvider` interface. `@dshfiles/backlog-notion` is the
-reference external provider.
+reference external provider; `@dshfiles/backlog-jira` and `@dshfiles/backlog-gitea` (Gitea and Forgejo) follow it.
 
 ## Search and saved views
 
-Typing in the header search filters the view you are on: the feed, Items, Board, Inbox and Projects keep
+Typing in the header search filters the view you are on: the feed, Items, Board, Triage and Projects keep
 their layout and show only matching items (dormant ones stay hidden unless the filter menu includes them). Press
 `Enter` to open the full results view, which ranks by relevance and says where each result matched (title,
 tag, description, comment, original capture, project, link), with the matching words highlighted, and covers
@@ -774,18 +794,18 @@ with `backlog_summarize_shipped`, which calls the model and so runs only when th
 
 ## Project scope
 
-The header's searchable project filter narrows the feed, Inbox, Items, Board and search to any number of
+The header's searchable project filter narrows the feed, Triage, Items, Board and search to any number of
 projects, including `No project`; `All projects` clears the selection. It persists like the status chips
 and presets the capture box when exactly one project is selected. Paths inside the current user's home are
 displayed as `~/...` where shown. Candidates are the projects items already name plus every registered
 workspace, with isolated thread workspaces (`…/threads/thread-…`) left out, so the picker offers `dshfiles`
 and not the checkout a thread runs in. The same single-select picker sits on the item's details line and in
-every right-click menu's **Project** submenu, and every feed entry, Inbox row, Items row, board card and
+every right-click menu's **Project** submenu, and every feed entry, Triage row, Items row, board card and
 search result labels the item's project.
 
-## Inbox and the rest of the ADE
+## Triage and the rest of the ADE
 
-The Inbox holds open items whose `attention` is set (`needs-input`, `blocked`, `waiting`, set by agents with
+The **Triage** view (named so since the app has one Inbox, which it links to) holds open items whose `attention` is set (`needs-input`, `blocked`, `waiting`, set by agents with
 `backlog_update` or by you) and open items with a triage suggestion. Closing an item clears agent/system attention
 and its suggestion. Each open item appears once, combining its attention, suggestion and linked unread
 thread reasons. With `inboxThreads` (`failures` by default), blocked or errored turns add their open linked

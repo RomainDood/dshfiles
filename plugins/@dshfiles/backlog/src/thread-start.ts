@@ -46,6 +46,10 @@ export interface StartThreadInput {
   readonly ids: readonly number[]
   readonly workspaceId?: string | undefined
   readonly cwd?: string | undefined
+  /** false runs a project thread in the project checkout; omitted or true cuts it a workspace of its own. */
+  readonly isolate?: boolean | undefined
+  /** The bookmark that own workspace starts from (a remote one is fetched first); the project's main branch when omitted. */
+  readonly base?: string | undefined
   readonly agent?: string | undefined
   readonly provider?: string | undefined
   readonly model?: string | undefined
@@ -164,12 +168,18 @@ export class ThreadStart extends Context.Service<
        * The workspace a started thread runs in: the version-control provider that claims the project cuts a thread
        * workspace from it, and a project no provider claims, or a Host without any provider, starts in the checkout.
        */
-      const isolatedWorkspaceOf = Effect.fn('backlog isolated workspace')(function* (workspaceId: string) {
+      const isolatedWorkspaceOf = Effect.fn('backlog isolated workspace')(function* (workspaceId: string, base: string | undefined) {
         const path = (yield* workspaces.list).find(workspace => workspace.id === workspaceId)?.path
         const provider = path === undefined ? Option.none() : yield* vcs.resolve({ path })
-        if (Option.isNone(provider)) return WorkspaceId(workspaceId)
+        if (Option.isNone(provider)) {
+          if (base === undefined) return WorkspaceId(workspaceId)
+          return yield* new WorkspaceProvisionFailed({
+            workspaceId,
+            reason: `this project is not a jj or git repository, so it cannot start from "${base}". Leave the starting bookmark out, or enable Jujutsu for the project.`,
+          })
+        }
         const provisioned = yield* provider.value.client
-          .provision({ workspaceId, isolate: true })
+          .provision(base === undefined ? { workspaceId, isolate: true } : { workspaceId, isolate: true, base })
           .pipe(Effect.mapError(error => new WorkspaceProvisionFailed({ workspaceId, reason: error.message, cause: error })))
         return WorkspaceId(provisioned.workspaceId)
       })
@@ -254,6 +264,11 @@ export class ThreadStart extends Context.Service<
         // A resume prompts the same request id again: the Host answers `accepted` for a message it already has (inbox or
         // log), so a retried start never delivers its opening message twice and never drops it either.
         yield* keepAlive(input.intent.id)
+        // Recorded before the opening message, so the thread's first request already has this agent's tools.
+        if (input.agent !== null)
+          yield* agents
+            .recordUse({ handle: input.agent.handle, thread: { sessionId, title } })
+            .pipe(Effect.catch(error => Effect.logWarning(`backlog: agent @${input.agent?.handle ?? ''} thread history was not updated`, error)))
         const content: PromptContentPart[] = [{ type: 'text', text: message }]
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the prompt parts keep the item's attachment order.
         for (const attachment of attachments) {
@@ -268,10 +283,6 @@ export class ThreadStart extends Context.Service<
           .prompt({ requestId: requestIdOf(input.intent.promptRequestId), sessionId, mode: 'queue', content })
           .pipe(Effect.mapError(cause => new ThreadContextNotDelivered({ sessionId, cause })))
         yield* keepAlive(input.intent.id)
-        if (input.agent !== null)
-          yield* agents
-            .recordUse({ handle: input.agent.handle, thread: { sessionId, title } })
-            .pipe(Effect.catch(error => Effect.logWarning(`backlog: agent @${input.agent?.handle ?? ''} thread history was not updated`, error)))
         const linked: number[] = []
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each link is one serialized store write and `linked` keeps the request order.
         for (const detail of input.details) {
@@ -319,9 +330,15 @@ export class ThreadStart extends Context.Service<
           registered: yield* workspaces.list,
           itemProjects: items.map(detail => detail.item.project),
         })
+        const planned = StartThreadPlacementPlan.checkout({ placement, isolate: input.isolate, base: input.base })
+        if (!planned.ok) return yield* new StartContextInvalid({ reason: planned.reason })
+        const checkout = planned.checkout
+        yield* Effect.annotateCurrentSpan({ 'dshx.backlog.checkout': checkout.kind })
         const base: SessionCreateRequest =
           placement.workspaceId !== undefined
-            ? { workspaceId: yield* isolatedWorkspaceOf(placement.workspaceId) }
+            ? {
+                workspaceId: checkout.kind === 'own' ? yield* isolatedWorkspaceOf(placement.workspaceId, checkout.base) : WorkspaceId(placement.workspaceId),
+              }
             : placement.cwd === undefined
               ? {}
               : { cwd: placement.cwd }

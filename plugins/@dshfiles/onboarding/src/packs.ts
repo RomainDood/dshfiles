@@ -53,7 +53,6 @@ export const PACKS: readonly Pack[] = [
       'model-selection',
       'agent-preset',
       'input-trigger',
-      'send-after-upload',
       'user-questions',
       'deliverables',
       'cordis-cards',
@@ -129,7 +128,7 @@ export const PACKS: readonly Pack[] = [
     id: 'agents',
     title: 'Agents & orchestration',
     summary:
-      'Persistent agents that message each other, questions that wait for you, background jobs, threads on other hosts, agents that act in your window, and the tools, skills and MCP servers agents use.',
+      'Persistent agents that message each other and wake on events, questions that wait for you, background jobs, threads on other hosts, agents that act in your window, the tools, skills and MCP servers agents use, and the browser they drive.',
     core: false,
     plugins: [
       'agents',
@@ -142,6 +141,9 @@ export const PACKS: readonly Pack[] = [
       'mcp-servers',
       'mcp-endpoint',
       'client-bridge',
+      'browse',
+      'mcp-events',
+      'public-access',
     ],
     prerequisites: ['account'],
     keySettings: [{ label: 'Stop background jobs that outlive their thread', entryId: 'dshfiles-background-jobs', fieldPath: ['stopOutlivedAfterMinutes'] }],

@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from 'react'
 import { cloneJobsQuery } from './clone-jobs-notice.js'
 import { clonePhaseLabels, cloneStageLabels } from './clone-labels.js'
 import { localCloneUrlSchema, projectFolderNameSchema, type ProjectLifecycleClient } from './project-lifecycle-api.js'
+import { ProjectTone, type ProjectColorChoice } from './project-tone.js'
+import { ProjectTonePicker } from './project-tone-picker.js'
 import { WorkspaceFolderPickerSchema, type FormFieldErrors } from './schema.js'
 import { TextInput } from './text-input.js'
 
@@ -32,10 +34,12 @@ const folderNameFromUrl = (url: string): string =>
 export const ProjectCloneDialog = (props: {
   readonly api: ProjectLifecycleClient
   readonly home: string | undefined
-  readonly onCloned: (path: string) => void
+  readonly onCloned: (path: string, choice: ProjectColorChoice) => void
   readonly onClose: () => void
 }): JSX.Element => {
   const [form, setForm] = useState<CloneForm>({ repositoryUrl: '', parentPath: props.home ?? '~/', name: '' })
+  const [chosenColor, setChosenColor] = useState<ProjectColorChoice | null>(null)
+  const color = chosenColor ?? ProjectTone.defaultColor(form.name)
   const [nameEdited, setNameEdited] = useState(false)
   const [errors, setErrors] = useState<FormFieldErrors>({})
   const [jobId, setJobId] = useState<string | null>(null)
@@ -53,9 +57,11 @@ export const ProjectCloneDialog = (props: {
 
   const onCloned = useRef(props.onCloned)
   onCloned.current = props.onCloned
+  const clonedColor = useRef(color)
+  clonedColor.current = color
   const clonedPath = job?.state === 'succeeded' ? job.path : null
   useEffect(() => {
-    if (clonedPath !== null) onCloned.current(clonedPath)
+    if (clonedPath !== null) onCloned.current(clonedPath, clonedColor.current)
   }, [clonedPath])
 
   const change = (patch: Partial<CloneForm>): void => {
@@ -117,7 +123,7 @@ export const ProjectCloneDialog = (props: {
             <div aria-live="polite" className="dshx:flex dshx:flex-col dshx:gap-2">
               <div className="dshx:flex dshx:items-center dshx:justify-between dshx:gap-2 dshx:text-sm">
                 <span>
-                  {job.state === 'cancelled' ? 'Cancelled' : clonePhaseLabels[job.phase]}
+                  {job.state === 'cancelled' ? 'Stopped' : clonePhaseLabels[job.phase]}
                   {job.state === 'running' && job.progress.stage !== null ? ` · ${cloneStageLabels[job.progress.stage]}` : ''}
                 </span>
                 <span className="dshx:min-w-0 dshx:truncate dshx:font-mono dshx:text-xs dshx:text-muted-foreground">{job.progress.message}</span>
@@ -130,6 +136,7 @@ export const ProjectCloneDialog = (props: {
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
+          <ProjectTonePicker choice={color} name={form.name === '' ? 'Cloned project' : form.name} onChange={setChosenColor} />
           <DialogFooter>
             {running ? (
               <Button disabled={cancel.isPending} onClick={() => cancel.mutate(job.id)} type="button" variant="outline">
@@ -146,7 +153,7 @@ export const ProjectCloneDialog = (props: {
               </Button>
             )}
             <Button disabled={running || start.isPending} type="submit">
-              {job?.state === 'failed' || job?.state === 'cancelled' ? 'Try again' : 'Clone'}
+              {job?.state === 'failed' || job?.state === 'cancelled' ? 'Retry' : 'Clone'}
             </Button>
           </DialogFooter>
         </form>

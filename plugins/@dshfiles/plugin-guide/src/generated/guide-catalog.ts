@@ -28,7 +28,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupancy": "unavailable",
       "occupants": [],
       "details": [],
-      "source": "tooling/dshx/packages/dshx/src/client/index.ts:13",
+      "source": "tooling/dshx/packages/dshx/src/client/index.ts:14",
       "docs": "tooling/dshx/docs/guides/client.md",
       "command": "dshx add ui"
     },
@@ -48,7 +48,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupancy": "unavailable",
       "occupants": [],
       "details": [],
-      "source": "tooling/dshx/packages/dshx/src/client/index.ts:99",
+      "source": "tooling/dshx/packages/dshx/src/client/index.ts:108",
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -68,7 +68,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupancy": "unavailable",
       "occupants": [],
       "details": [],
-      "source": "tooling/dshx/packages/dshx/src/client/index.ts:98",
+      "source": "tooling/dshx/packages/dshx/src/client/index.ts:107",
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -128,7 +128,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupancy": "unavailable",
       "occupants": [],
       "details": [],
-      "source": "tooling/dshx/packages/dshx/src/host/index.ts:15",
+      "source": "tooling/dshx/packages/dshx/src/host/index.ts:19",
       "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
     },
@@ -457,6 +457,28 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "AgentActivitySources",
+      "importFrom": "@dshfiles/agents/agent-activity",
+      "owner": "@dshfiles/agents",
+      "source": "plugins/@dshfiles/agents/src/agent-activity.ts:21",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/agents.activity-source",
+      "kind": "registry",
+      "title": "AgentActivitySources",
+      "summary": "Contribution registry owned by @dshfiles/agents.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(AgentActivitySources, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/agents renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/agents.activity-source"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "aiAccountsLoginApi",
       "importFrom": "@dshfiles/ai-accounts/account-login-api",
       "owner": "@dshfiles/ai-accounts",
@@ -567,6 +589,26 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "Also exports: SHORT_NAME_MAX_LENGTH, LOW_QUOTA_PERCENT, MeterLines, SegmentSplit, SegmentFit, UsageOverviewModel"
       ],
       "source": "plugins/@dshfiles/ai-accounts/src/usage-overview-model.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/ai-accounts/account-color",
+      "kind": "module",
+      "title": "@dshfiles/ai-accounts/account-color",
+      "summary": "Account dots (council picker round 3, R9; shared from ai-accounts since round 5 so the fan-out chips draw them too). A dot tells accounts apart, so within one service the dots sit at least 60° apart in hue, and each holds 3:1 against the selected wash in both schemes. No single colour reaches 3:1 on both the light was…",
+      "publicSymbol": "AccountAccent, AccountColor, AccountDot",
+      "importFrom": "@dshfiles/ai-accounts/account-color",
+      "owner": "@dshfiles/ai-accounts",
+      "scope": "client",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/ai-accounts/src/account-color.tsx",
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -724,10 +766,30 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "key": "module:@dshfiles/background-jobs/running-threads",
+      "kind": "module",
+      "title": "@dshfiles/background-jobs/running-threads",
+      "summary": "Which threads run a background job now. A turn can end while its job keeps running, so a thread list that wants to show such a thread as working reads this on an interval (docs/ade-ux §4.7). Published as the `@dshfiles/background-jobs/running-threads` dshx module: the reader depends on background-jobs, never the rever…",
+      "publicSymbol": "RunningThreads",
+      "importFrom": "@dshfiles/background-jobs/running-threads",
+      "owner": "@dshfiles/background-jobs",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/background-jobs/src/running-threads.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "backlogApi",
       "importFrom": "@dshfiles/backlog/api",
       "owner": "@dshfiles/backlog",
-      "source": "plugins/@dshfiles/backlog/src/api.ts:747",
+      "source": "plugins/@dshfiles/backlog/src/api.ts:755",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/backlog:backlog",
@@ -740,8 +802,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "risk": "additive",
       "riskNote": "Calling is additive; @dshfiles/backlog owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
       "details": [
-        "Methods: list, revision, aiActivity, projects, get, getMany, referencing, capture, attachFile, readFile, removeFile, delete, speechStatus, jevSetupStatus, classifyReply, generateReply, transcribeSpeech, enrichTweet, update, ready, claim, release, link, agentContinuationCandidates, continueAgentThread, startThread, syncStatus, syncNow, linkRemote, syncSources, saveSyncConnection, removeSyncConnection, moveSyncConnection, saveSyncBinding, removeSyncBinding, discoverSync, testSyncConnection, testSyncConnections, importRemote, importAllRemote, acknowledge, triage, regenerateImageTitle, backfillTriage, backfillTriageStatus, applyProposal, dismissProposal, comment, editComment, revert, setProjectGuidance, scheduleRule, pullRequests, linkPullRequest, merge, export, shipped, summarizeShipped, deleteComment, peerInfo, peerOpsSince, peerFiles, peerStatus, peerSync, configurePeers, eventHosts",
-        "Agent tools: backlog_list (read-only), backlog_projects (read-only), backlog_get (read-only), backlog_get_many (read-only), backlog_referencing (read-only), backlog_capture, backlog_attach_file, backlog_read_file (read-only), backlog_remove_file, backlog_delete, backlog_enrich_tweet, backlog_update, backlog_ready (read-only), backlog_claim, backlog_release, backlog_link, backlog_start_thread, backlog_sync_status (read-only), backlog_sync_now, backlog_link_remote, backlog_sync_connections (read-only), backlog_sync_connection_save, backlog_sync_connection_remove, backlog_sync_connection_move, backlog_sync_binding_save, backlog_sync_binding_remove, backlog_sync_discover (read-only), backlog_sync_test_connection (read-only), backlog_sync_test_all (read-only), backlog_import_remote, backlog_sync_import_all, backlog_triage, backlog_regenerate_title, backlog_triage_backfill, backlog_triage_backfill_status (read-only), backlog_accept_proposal, backlog_dismiss_proposal, backlog_comment, backlog_revert, backlog_set_project_guidance, backlog_schedule_rule, backlog_pull_requests (read-only), backlog_link_pr, backlog_merge, backlog_export, backlog_shipped (read-only), backlog_summarize_shipped, backlog_peer_status (read-only), backlog_peer_sync, backlog_peers_configure"
+        "Methods: list, revision, aiActivity, projects, get, getMany, referencing, capture, attachFile, readFile, removeFile, delete, speechStatus, jevSetupStatus, classifyReply, generateReply, transcribeSpeech, enrichTweet, update, ready, claim, release, link, agentContinuationCandidates, continueAgentThread, startThread, syncStatus, syncNow, linkRemote, syncSources, saveSyncConnection, removeSyncConnection, moveSyncConnection, saveSyncBinding, removeSyncBinding, discoverSync, testSyncConnection, testSyncConnections, importRemote, importAllRemote, acknowledge, triage, regenerateImageTitle, backfillTriage, backfillTriageStatus, applyProposal, dismissProposal, comment, editComment, revert, setProjectGuidance, setTagColor, scheduleRule, pullRequests, linkPullRequest, merge, export, shipped, summarizeShipped, deleteComment, peerInfo, peerOpsSince, peerFiles, peerStatus, peerSync, configurePeers, eventHosts",
+        "Agent tools: backlog_list (read-only), backlog_projects (read-only), backlog_get (read-only), backlog_get_many (read-only), backlog_referencing (read-only), backlog_capture, backlog_attach_file, backlog_read_file (read-only), backlog_remove_file, backlog_delete, backlog_enrich_tweet, backlog_update, backlog_ready (read-only), backlog_claim, backlog_release, backlog_link, backlog_start_thread, backlog_sync_status (read-only), backlog_sync_now, backlog_link_remote, backlog_sync_connections (read-only), backlog_sync_connection_save, backlog_sync_connection_remove, backlog_sync_connection_move, backlog_sync_binding_save, backlog_sync_binding_remove, backlog_sync_discover (read-only), backlog_sync_test_connection (read-only), backlog_sync_test_all (read-only), backlog_import_remote, backlog_sync_import_all, backlog_triage, backlog_regenerate_title, backlog_triage_backfill, backlog_triage_backfill_status (read-only), backlog_accept_proposal, backlog_dismiss_proposal, backlog_comment, backlog_revert, backlog_set_project_guidance, backlog_set_tag_color, backlog_schedule_rule, backlog_pull_requests (read-only), backlog_link_pr, backlog_merge, backlog_export, backlog_shipped (read-only), backlog_summarize_shipped, backlog_peer_status (read-only), backlog_peer_sync, backlog_peers_configure"
       ],
       "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
@@ -814,8 +876,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "key": "module:@dshfiles/chat/turn-error-action",
       "kind": "module",
       "title": "@dshfiles/chat/turn-error-action",
-      "summary": "The seat the owned Chat fork adds beside Resume on a terminal turn error. Published as its own contract module (`@dshfiles/chat/turn-error-action`) so a feature plugin can fill it without importing the whole Chat contract.",
-      "publicSymbol": "TurnErrorActionOwnerProps",
+      "summary": "The seat the owned Chat fork adds beside Retry on a terminal turn error: the one row of recovery actions. Published as its own contract module (`@dshfiles/chat/turn-error-action`) so a feature plugin can fill it without importing the whole Chat contract.",
+      "publicSymbol": "TurnErrorActionOwnerProps, TurnFailure",
       "importFrom": "@dshfiles/chat/turn-error-action",
       "owner": "@dshfiles/chat",
       "scope": "client or host",
@@ -834,8 +896,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "key": "module:@dshfiles/chat/chat-focus",
       "kind": "module",
       "title": "@dshfiles/chat/chat-focus",
-      "summary": "How another plugin asks the owned Chat fork to scroll to and highlight one Turn, Step or tool call. Published as its own contract module (`@dshfiles/chat/chat-focus`). Two routes, both carrying a {@link ChatFocus}: - Inside a thread, a Conversation View calls the native `openView(ChatFocusModel.viewId, ChatFocusModel.…",
-      "publicSymbol": "ChatFocus, ChatFocusModel, ChatTurnTailExtras, ChatTurnActionExtras",
+      "summary": "How another plugin asks the owned Chat fork to scroll to and highlight one Turn, Step, tool call or message. Published as its own contract module (`@dshfiles/chat/chat-focus`). Two routes, both carrying a {@link ChatFocusTarget}: a {@link ChatFocus} (Turn, Step, tool call) or a {@link ChatMessageFocus} (a message's ev…",
+      "publicSymbol": "ChatFocus, ChatMessageFocus, ChatFocusTarget, ChatFocusModel, ChatTurnTailExtras, ChatTurnActionExtras",
       "importFrom": "@dshfiles/chat/chat-focus",
       "owner": "@dshfiles/chat",
       "scope": "client or host",
@@ -916,7 +978,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "TranscriptRunFolds",
       "importFrom": "@dshfiles/chat/run-folds",
       "owner": "@dshfiles/chat",
-      "source": "plugins/@dshfiles/chat/src/run-folds.ts:78",
+      "source": "plugins/@dshfiles/chat/src/run-folds.ts:107",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "registry:@dshfiles/chat.transcript-run-fold",
@@ -1081,10 +1143,54 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "PaletteProjectColors",
+      "importFrom": "@dshfiles/command-palette/palette-contract",
+      "owner": "@dshfiles/command-palette",
+      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:90",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/command-palette.project-color",
+      "kind": "registry",
+      "title": "PaletteProjectColors",
+      "summary": "The plugin that owns project colours adds one source; the latest wins. Without one, project marks stay neutral ink.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(PaletteProjectColors, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/command-palette renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/command-palette.project-color"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "PaletteThreadStatuses",
+      "importFrom": "@dshfiles/command-palette/palette-contract",
+      "owner": "@dshfiles/command-palette",
+      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:112",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/command-palette.thread-status",
+      "kind": "registry",
+      "title": "PaletteThreadStatuses",
+      "summary": "The plugin that owns thread statuses adds one source; the latest wins.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(PaletteThreadStatuses, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/command-palette renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/command-palette.thread-status"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "PaletteActions",
       "importFrom": "@dshfiles/command-palette/palette-contract",
       "owner": "@dshfiles/command-palette",
-      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:73",
+      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:115",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "registry:@dshfiles/command-palette.action",
@@ -1106,7 +1212,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "CommandPalette",
       "importFrom": "@dshfiles/command-palette/palette-contract",
       "owner": "@dshfiles/command-palette",
-      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:75",
+      "source": "plugins/@dshfiles/command-palette/src/palette-contract.ts:117",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "contract:@dshfiles/command-palette.palette",
@@ -1322,6 +1428,28 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "PhoneStatus",
+      "importFrom": "@dshfiles/frame-layout/status-strip",
+      "owner": "@dshfiles/frame-layout",
+      "source": "plugins/@dshfiles/frame-layout/src/status-strip.ts:61",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "contract:@dshfiles/frame-layout.phone-status",
+      "kind": "contract",
+      "title": "PhoneStatus",
+      "summary": "Provided by frame-layout; `useContract(PhoneStatus)` is not active without it, and the bar shows no status control.",
+      "scope": "client",
+      "mode": "one provider",
+      "registration": "ctx.use(PhoneStatus) to consume; only @dshfiles/frame-layout provides it",
+      "risk": "additive",
+      "riskNote": "Consuming is additive. Providing it is @dshfiles/frame-layout's job: a second provider would compete with the owner.",
+      "details": [
+        "Contract id: @dshfiles/frame-layout.phone-status"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "key": "module:@dshfiles/input-trigger/caret-token",
       "kind": "module",
       "title": "@dshfiles/input-trigger/caret-token",
@@ -1429,7 +1557,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "jjIntegrationApi",
       "importFrom": "@dshfiles/jj-integration/api",
       "owner": "@dshfiles/jj-integration",
-      "source": "plugins/@dshfiles/jj-integration/src/api.ts:256",
+      "source": "plugins/@dshfiles/jj-integration/src/api.ts:262",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/jj-integration:jj-threads",
@@ -1442,8 +1570,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "risk": "additive",
       "riskNote": "Calling is additive; @dshfiles/jj-integration owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
       "details": [
-        "Methods: ownWorkspaceFor, provision, destination, classifyWorkspaces, projects, noFolder, projectBookmark, setProjectBookmark, repositories, refreshRepositories, threadAt, revisionGraph, isolate, land, queueLand, cancelQueuedLand, integrationProgress, reviewHistory, threadStatus, landThread, landImpact, workspaceSetup, cancelWorkspaceSetup, workspaceSync, updateCheck, updateApply, discard, discardMany, cleanupWorkspaces, startCleanup, cleanupJobs",
-        "Agent tools: jj_thread_destination (read-only), jj_thread_projects (read-only), jj_project_bookmark (read-only), jj_set_project_bookmark, jj_thread_repositories (read-only), jj_thread_refresh_repositories (read-only), jj_thread_isolate, jj_thread_review_history (read-only), jj_thread_status (read-only), jj_thread_rebase, jj_thread_land_impact (read-only), jj_workspace_setup, jj_cancel_workspace_setup, jj_thread_workspace_sync (read-only), dsh_update_check (read-only), dsh_update_apply, jj_thread_discard, jj_thread_discard_many, jj_thread_cleanup, jj_thread_cleanup_jobs (read-only)"
+        "Methods: ownWorkspaceFor, provision, destination, classifyWorkspaces, projects, noFolder, projectBookmark, setProjectBookmark, bookmarkConflict, resolveBookmarkConflict, repositories, refreshRepositories, threadAt, revisionGraph, isolate, land, queueLand, cancelQueuedLand, integrationProgress, reviewHistory, threadStatus, landThread, landImpact, workspaceSetup, cancelWorkspaceSetup, workspaceSync, updateCheck, updateApply, discard, discardMany, cleanupWorkspaces, startCleanup, cleanupJobs",
+        "Agent tools: jj_thread_destination (read-only), jj_thread_projects (read-only), jj_project_bookmark (read-only), jj_set_project_bookmark, jj_bookmark_conflict (read-only), jj_resolve_bookmark_conflict, jj_thread_repositories (read-only), jj_thread_refresh_repositories (read-only), jj_thread_isolate, jj_thread_review_history (read-only), jj_thread_status (read-only), jj_thread_rebase, jj_thread_land_impact (read-only), jj_workspace_setup, jj_cancel_workspace_setup, jj_thread_workspace_sync (read-only), dsh_update_check (read-only), dsh_update_apply, jj_thread_discard, jj_thread_discard_many, jj_thread_cleanup, jj_thread_cleanup_jobs (read-only)"
       ],
       "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
@@ -1593,6 +1721,50 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "WorkspaceMenuSections",
+      "importFrom": "@dshfiles/jj-integration/workspace-menu-sections",
+      "owner": "@dshfiles/jj-integration",
+      "source": "plugins/@dshfiles/jj-integration/src/workspace-menu-sections.ts:26",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/jj-integration.workspace-menu-section",
+      "kind": "registry",
+      "title": "WorkspaceMenuSections",
+      "summary": "Contribution registry owned by @dshfiles/jj-integration.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(WorkspaceMenuSections, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/jj-integration renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/jj-integration.workspace-menu-section"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "ThreadHeaderLand",
+      "importFrom": "@dshfiles/jj-integration/thread-header-land",
+      "owner": "@dshfiles/jj-integration",
+      "source": "plugins/@dshfiles/jj-integration/src/thread-header-land.ts:27",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "contract:@dshfiles/jj-integration.thread-header-land",
+      "kind": "contract",
+      "title": "ThreadHeaderLand",
+      "summary": "Client service contract provided by @dshfiles/jj-integration.",
+      "scope": "client",
+      "mode": "one provider",
+      "registration": "ctx.use(ThreadHeaderLand) to consume; only @dshfiles/jj-integration provides it",
+      "risk": "additive",
+      "riskNote": "Consuming is additive. Providing it is @dshfiles/jj-integration's job: a second provider would compete with the owner.",
+      "details": [
+        "Contract id: @dshfiles/jj-integration.thread-header-land"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "key": "module:@dshfiles/loopback-access/startup",
       "kind": "module",
       "title": "@dshfiles/loopback-access/startup",
@@ -1672,6 +1844,29 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "Contract id: @dshfiles/main-tabs.tabs"
       ],
       "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "mcpServersApi",
+      "importFrom": "@dshfiles/mcp-servers/api",
+      "owner": "@dshfiles/mcp-servers",
+      "source": "plugins/@dshfiles/mcp-servers/src/api.ts:255",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "api:@dshfiles/mcp-servers:mcp-servers",
+      "kind": "api",
+      "title": "mcpServersApi (mcp-servers)",
+      "summary": "Host API served by @dshfiles/mcp-servers.",
+      "scope": "host, called from clients, other Host plugins and agents",
+      "mode": "host methods",
+      "registration": "useApi(mcpServersApi) in a Client slot, or createHostApiClient(ctx, mcpServersApi, packageId) on the Host",
+      "risk": "additive",
+      "riskNote": "Calling is additive; @dshfiles/mcp-servers owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
+      "details": [
+        "Methods: list, refresh, save, setEnabled, setConnection, remove, authorize, oauthAccess, signOut, setPreferences, searchRegistry",
+        "Agent tools: mcp_list_servers (read-only), mcp_refresh_servers, mcp_save_server, mcp_set_server_enabled, mcp_set_connection, mcp_remove_server, mcp_sign_out_server, mcp_set_preferences, mcp_search_registry (read-only)"
+      ],
+      "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
     },
     {
@@ -1874,7 +2069,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "automationsApi",
       "importFrom": "@dshfiles/project-automations/api",
       "owner": "@dshfiles/project-automations",
-      "source": "plugins/@dshfiles/project-automations/src/automations-api.ts:132",
+      "source": "plugins/@dshfiles/project-automations/src/automations-api.ts:140",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/project-automations:project-automations",
@@ -1954,6 +2149,29 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "details": [],
       "source": "plugins/@dshfiles/project-checks/src/workspace-setup.ts",
       "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "publicAccessApi",
+      "importFrom": "@dshfiles/public-access/api",
+      "owner": "@dshfiles/public-access",
+      "source": "plugins/@dshfiles/public-access/src/api.ts:46",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "api:@dshfiles/public-access:public-access",
+      "kind": "api",
+      "title": "publicAccessApi (public-access)",
+      "summary": "Public access: one loopback router that serves only the path prefixes plugins register, published through the tunnel the user picks (Cloudflare, Tailscale, manual). Plugins call `expose` with a lease they renew.",
+      "scope": "host, called from clients, other Host plugins and agents",
+      "mode": "host methods",
+      "registration": "useApi(publicAccessApi) in a Client slot, or createHostApiClient(ctx, publicAccessApi, packageId) on the Host",
+      "risk": "additive",
+      "riskNote": "Calling is additive; @dshfiles/public-access owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
+      "details": [
+        "Methods: status, expose, withdraw, restart",
+        "Agent tools: public_access_status (read-only), public_access_restart"
+      ],
+      "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
     },
     {
@@ -2072,7 +2290,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "kind": "module",
       "title": "@dshfiles/rich-composer/thread-views",
       "summary": "The thread's secondary views (Trajectory, Traces, Requests…) as thread-panel facets, published as the `@dshfiles/rich-composer/thread-views` dshx module. Importing it loads none of the composer's runtime. Productivity pass Q5 (E5): the stage always shows Chat; every other `conversation.view` opens as a facet of the th…",
-      "publicSymbol": "ThreadView, ThreadViewOpenRequest, ThreadViewsModel",
+      "publicSymbol": "ThreadView, ThreadViewOpenRequest, ThreadHeaderMenuAction, ThreadHeaderMenu, ThreadHeaderMenuResolver, ThreadViewsModel",
       "importFrom": "@dshfiles/rich-composer/thread-views",
       "owner": "@dshfiles/rich-composer",
       "scope": "client or host",
@@ -2088,10 +2306,32 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "ThreadViewDetails",
+      "importFrom": "@dshfiles/rich-composer/thread-view-details",
+      "owner": "@dshfiles/rich-composer",
+      "source": "plugins/@dshfiles/rich-composer/src/thread-view-details.ts:27",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/rich-composer.thread-view-detail",
+      "kind": "registry",
+      "title": "ThreadViewDetails",
+      "summary": "Contribution registry owned by @dshfiles/rich-composer.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(ThreadViewDetails, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/rich-composer renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/rich-composer.thread-view-detail"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "ComposerMoreItems",
       "importFrom": "@dshfiles/rich-composer/composer-more",
       "owner": "@dshfiles/rich-composer",
-      "source": "plugins/@dshfiles/rich-composer/src/composer-more.ts:39",
+      "source": "plugins/@dshfiles/rich-composer/src/composer-more.ts:62",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "registry:@dshfiles/rich-composer.composer-more-item",
@@ -2113,7 +2353,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "ComposerBar",
       "importFrom": "@dshfiles/rich-composer/composer-more",
       "owner": "@dshfiles/rich-composer",
-      "source": "plugins/@dshfiles/rich-composer/src/composer-more.ts:47",
+      "source": "plugins/@dshfiles/rich-composer/src/composer-more.ts:70",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "contract:@dshfiles/rich-composer.composer-bar",
@@ -2132,10 +2372,54 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "ComposerSendPreparers",
+      "importFrom": "@dshfiles/rich-composer/composer-send",
+      "owner": "@dshfiles/rich-composer",
+      "source": "plugins/@dshfiles/rich-composer/src/composer-send.ts:32",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/rich-composer.composer-send-preparer",
+      "kind": "registry",
+      "title": "ComposerSendPreparers",
+      "summary": "Contribution registry owned by @dshfiles/rich-composer.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(ComposerSendPreparers, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/rich-composer renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/rich-composer.composer-send-preparer"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "AgentMentionTones",
+      "importFrom": "@dshfiles/rich-composer/agent-mention-tones",
+      "owner": "@dshfiles/rich-composer",
+      "source": "plugins/@dshfiles/rich-composer/src/agent-mention-tones.ts:17",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/rich-composer.agent-mention-tones",
+      "kind": "registry",
+      "title": "AgentMentionTones",
+      "summary": "Contribution registry owned by @dshfiles/rich-composer.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(AgentMentionTones, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/rich-composer renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/rich-composer.agent-mention-tones"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "PhoneThreadMenu",
       "importFrom": "@dshfiles/rich-composer/phone-thread-menu",
       "owner": "@dshfiles/rich-composer",
-      "source": "plugins/@dshfiles/rich-composer/src/phone-thread-menu.tsx:38",
+      "source": "plugins/@dshfiles/rich-composer/src/phone-thread-menu.tsx:51",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "contract:@dshfiles/rich-composer.phone-thread-menu",
@@ -2350,7 +2634,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "sessionSearchApi",
       "importFrom": "@dshfiles/session-search/search-api",
       "owner": "@dshfiles/session-search",
-      "source": "plugins/@dshfiles/session-search/src/api.ts:42",
+      "source": "plugins/@dshfiles/session-search/src/api.ts:63",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/session-search:session-search",
@@ -2363,8 +2647,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "risk": "additive",
       "riskNote": "Calling is additive; @dshfiles/session-search owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
       "details": [
-        "Methods: health, findInThread, promptHistory",
-        "Agent tools: session_search_health (read-only), session_find_in_thread (read-only)"
+        "Methods: health, findInThread, promptHistory, searchMessages",
+        "Agent tools: session_search_health (read-only), session_find_in_thread (read-only), session_search_messages (read-only)"
       ],
       "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
@@ -2410,6 +2694,68 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "publicSymbol": "SettingsNavigation",
+      "importFrom": "@dshfiles/settings-shell/settings-navigation",
+      "owner": "@dshfiles/settings-shell",
+      "source": "plugins/@dshfiles/settings-shell/src/settings-navigation.ts:69",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "contract:@dshfiles/settings-shell.navigation",
+      "kind": "contract",
+      "title": "SettingsNavigation",
+      "summary": "Client service contract provided by @dshfiles/settings-shell.",
+      "scope": "client",
+      "mode": "one provider",
+      "registration": "ctx.use(SettingsNavigation) to consume; only @dshfiles/settings-shell provides it",
+      "risk": "additive",
+      "riskNote": "Consuming is additive. Providing it is @dshfiles/settings-shell's job: a second provider would compete with the owner.",
+      "details": [
+        "Contract id: @dshfiles/settings-shell.navigation"
+      ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/settings-shell/settings-icons",
+      "kind": "module",
+      "title": "@dshfiles/settings-shell/settings-icons",
+      "summary": "One glyph per Settings category (round five B5, B6): the desktop column draws it at 16px beside each row, the phone root list as a 28px identity tile. Published as the `@dshfiles/settings-shell/settings-icons` dshx module, so the thread sidebar's Settings column draws the same glyph the page does without restating the…",
+      "publicSymbol": "SettingsIconGroup, SettingsEntryGlyph, SettingsEntryTile, SettingsToneMark, SettingsIcons",
+      "importFrom": "@dshfiles/settings-shell/settings-icons",
+      "owner": "@dshfiles/settings-shell",
+      "scope": "client",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/settings-shell/src/settings-icons.tsx",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/settings-shell/plugin-counts",
+      "kind": "module",
+      "title": "@dshfiles/settings-shell/plugin-counts",
+      "summary": "The one plugin count every view shows (round ten R14): a plugin is one installed package (a bundle), whatever source it comes from, and it is on when its switch is. A package that adds several parts (Loader rows) still counts once. Published as `@dshfiles/settings-shell/plugin-counts`: a client reads the bundles with…",
+      "publicSymbol": "PluginCounts, pluginCounts",
+      "importFrom": "@dshfiles/settings-shell/plugin-counts",
+      "owner": "@dshfiles/settings-shell",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/settings-shell/src/plugin-counts.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "key": "module:@dshfiles/sidebar-right/resource-panels",
       "kind": "module",
       "title": "@dshfiles/sidebar-right/resource-panels",
@@ -2433,7 +2779,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "threadSidebarAttentionApi",
       "importFrom": "@dshfiles/thread-sidebar/attention-api",
       "owner": "@dshfiles/thread-sidebar",
-      "source": "plugins/@dshfiles/thread-sidebar/src/attention-api.ts:117",
+      "source": "plugins/@dshfiles/thread-sidebar/src/attention-api.ts:139",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/thread-sidebar:thread-sidebar-attention",
@@ -2446,8 +2792,8 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "risk": "additive",
       "riskNote": "Calling is additive; @dshfiles/thread-sidebar owns the handlers. Treat isApiOwnerMissing(error) as \"feature absent\".",
       "details": [
-        "Methods: state, changesSince, acknowledge, clearUnread, clearUnreadMany, markUnread, markUnreadMany, migrate, writeDelta, writeCapabilities",
-        "Agent tools: thread_attention_state (read-only), thread_attention_write_capabilities (read-only)"
+        "Methods: state, changesSince, acknowledge, clearUnread, clearUnreadMany, markUnread, markUnreadMany, migrate, writeDelta, failedTurns, writeCapabilities",
+        "Agent tools: thread_attention_state (read-only), thread_failed_turns (read-only), thread_attention_write_capabilities (read-only)"
       ],
       "docs": "tooling/dshx/docs/guides/api.md",
       "command": null
@@ -2456,7 +2802,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "threadSidebarAutoSettleApi",
       "importFrom": "@dshfiles/thread-sidebar/auto-settle-api",
       "owner": "@dshfiles/thread-sidebar",
-      "source": "plugins/@dshfiles/thread-sidebar/src/auto-settle-api.ts:89",
+      "source": "plugins/@dshfiles/thread-sidebar/src/auto-settle-api.ts:120",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/thread-sidebar:thread-sidebar-auto-settle",
@@ -2479,7 +2825,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "threadActionsApi",
       "importFrom": "@dshfiles/thread-sidebar/thread-actions-api",
       "owner": "@dshfiles/thread-sidebar",
-      "source": "plugins/@dshfiles/thread-sidebar/src/thread-actions-api.ts:66",
+      "source": "plugins/@dshfiles/thread-sidebar/src/thread-actions-api.ts:75",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "api:@dshfiles/thread-sidebar:thread-actions",
@@ -2515,6 +2861,28 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupants": [],
       "details": [],
       "source": "plugins/@dshfiles/thread-sidebar/src/attention-client.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "ThreadWorkStatusSources",
+      "importFrom": "@dshfiles/thread-sidebar/thread-status-client",
+      "owner": "@dshfiles/thread-sidebar",
+      "source": "plugins/@dshfiles/thread-sidebar/src/thread-status-client.ts:36",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/thread-sidebar.thread-work-status",
+      "kind": "registry",
+      "title": "ThreadWorkStatusSources",
+      "summary": "Contribution registry owned by @dshfiles/thread-sidebar.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(ThreadWorkStatusSources, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/thread-sidebar renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/thread-sidebar.thread-work-status"
+      ],
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -2584,10 +2952,30 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "key": "module:@dshfiles/thread-sidebar/thread-reference",
+      "kind": "module",
+      "title": "@dshfiles/thread-sidebar/thread-reference",
+      "summary": "The link scheme a chat message uses to name a thread: `[Fix auth](thread:session-…)`.",
+      "publicSymbol": "THREAD_LINK_SCHEME, ThreadReferenceResolution, ThreadReference",
+      "importFrom": "@dshfiles/thread-sidebar/thread-reference",
+      "owner": "@dshfiles/thread-sidebar",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/thread-sidebar/src/thread-reference.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "DestinationSections",
       "importFrom": "@dshfiles/thread-sidebar/destinations",
       "owner": "@dshfiles/thread-sidebar",
-      "source": "plugins/@dshfiles/thread-sidebar/src/destinations.ts:50",
+      "source": "plugins/@dshfiles/thread-sidebar/src/destinations.ts:51",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "registry:@dshfiles/thread-sidebar.destination-section",
@@ -2609,7 +2997,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "publicSymbol": "ThreadRowActions",
       "importFrom": "@dshfiles/thread-sidebar/thread-row-actions",
       "owner": "@dshfiles/thread-sidebar",
-      "source": "plugins/@dshfiles/thread-sidebar/src/thread-row-actions.ts:25",
+      "source": "plugins/@dshfiles/thread-sidebar/src/thread-row-actions.ts:28",
       "occupancy": "unavailable",
       "occupants": [],
       "key": "registry:@dshfiles/thread-sidebar.row-action",
@@ -2712,6 +3100,46 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "key": "module:@dshfiles/thread-sidebar/project-colors",
+      "kind": "module",
+      "title": "@dshfiles/thread-sidebar/project-colors",
+      "summary": "What a chip or a project label paints: a palette class, or a custom `#rrggbb` the operator picked.",
+      "publicSymbol": "ProjectChip, useProjectChip, useSavedProjectChip, useProjectDisplayName",
+      "importFrom": "@dshfiles/thread-sidebar/project-colors",
+      "owner": "@dshfiles/thread-sidebar",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/thread-sidebar/src/project-colors.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/thread-sidebar/failed-turns-client",
+      "kind": "module",
+      "title": "@dshfiles/thread-sidebar/failed-turns-client",
+      "summary": "Which threads show Failed, for every surface that marks one (the thread list, a tab strip). Published as the `@dshfiles/thread-sidebar/failed-turns-client` dshx module, so a surface reads the Host's failed-turn record through this hook instead of restating the read, its cache times and the old-Host fallback.",
+      "publicSymbol": "FailedThreadsModel, useFailedTurns, useFailedThreadIds",
+      "importFrom": "@dshfiles/thread-sidebar/failed-turns-client",
+      "owner": "@dshfiles/thread-sidebar",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/thread-sidebar/src/failed-turns-client.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "publicSymbol": "ToolCallSections",
       "importFrom": "@dshfiles/tool-meta/tool-call-sections",
       "owner": "@dshfiles/tool-meta",
@@ -2730,6 +3158,70 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "details": [
         "Registry id: @dshfiles/tool-meta.tool-call-section"
       ],
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/tool-search/access",
+      "kind": "module",
+      "title": "@dshfiles/tool-search/access",
+      "summary": "The per-agent tool access contract. `@dshfiles/tool-search` owns tool visibility and declares it here; `@dshfiles/agents` provides it on the Host as the `dshfilesToolAccess` Cordis service. Without a provider every tool is on, as before. Every tool is ON by default, tools that appear later included. Two controls, per…",
+      "publicSymbol": "TOOL_ACCESS_RESERVED, NATIVE_GROUP_KEY, toolNameSchema, toolGroupKeySchema, toolAccessEntrySchema, toolAccessSchema",
+      "importFrom": "@dshfiles/tool-search/access",
+      "owner": "@dshfiles/tool-search",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [
+        "Also exports: ToolAccessEntry, ToolAccessConfig, TOOL_ACCESS_ALL, toolGroupKindSchema, ToolGroupKind, ToolGroup, ToolOrigin, ToolAccessDecision, ToolAccess, toolAccessSourceSchema, ToolAccessSource, toolAccessPolicySchema, ToolAccessPolicy, ToolAccessSubject, ToolAccessProvider, TOOL_ACCESS_SERVICE"
+      ],
+      "source": "plugins/@dshfiles/tool-search/src/access.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/tool-search/tool-visibility",
+      "kind": "module",
+      "title": "@dshfiles/tool-search/tool-visibility",
+      "summary": "One plugin's claim that some of its tools must be declared to every Session instead of hidden behind `tool_search`. Keep the set small and the tools cheap: the declared list is sent with every request, so a large schema costs cached tokens on each turn.",
+      "publicSymbol": "ToolVisibilityDeclaration, ToolSearchVisibility, declareVisibleTools, makeToolSearchVisibility",
+      "importFrom": "@dshfiles/tool-search/tool-visibility",
+      "owner": "@dshfiles/tool-search",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/tool-search/src/tool-visibility.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/tool-subagent/agent-resolver",
+      "kind": "module",
+      "title": "@dshfiles/tool-subagent/agent-resolver",
+      "summary": "The `@dshfiles/tool-subagent/agent-resolver` contract: which configured agent a fresh subagent starts as. The `subagent` tool owns the `agent` argument and the child start; an agent registry (`@dshfiles/agents`) provides this resolver on the Host as the `dshfilesSubagentAgents` Cordis service. The registry depends on…",
+      "publicSymbol": "SubagentAgentSubject, SubagentAgentRoute, MAX_SUBAGENT_AGENT_PREAMBLE_CHARS, SubagentAgentChoice, SubagentAgentResolution, SubagentAgentOption",
+      "importFrom": "@dshfiles/tool-subagent/agent-resolver",
+      "owner": "@dshfiles/tool-subagent",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [
+        "Also exports: SubagentAgentListing, SubagentAgentResolver, SUBAGENT_AGENT_RESOLVER_SERVICE"
+      ],
+      "source": "plugins/@dshfiles/tool-subagent/src/agent-resolver.ts",
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -2932,7 +3424,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "kind": "module",
       "title": "@dshfiles/workbench/tabs",
       "summary": "Public module of @dshfiles/workbench.",
-      "publicSymbol": "HostTarget, TabTarget, TabStatus, TabView, WorkbenchTab, WorkbenchTabsSnapshot",
+      "publicSymbol": "HostTarget, TabTarget, TabStatus, TabDestinationId, TabDestinationIcon, TabDestination",
       "importFrom": "@dshfiles/workbench/tabs",
       "owner": "@dshfiles/workbench",
       "scope": "client or host",
@@ -2943,9 +3435,31 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "occupancy": "unavailable",
       "occupants": [],
       "details": [
-        "Also exports: WorkbenchTabsActions, WorkbenchTabsProvider, WorkbenchTabAsideHandler, workbenchTabs, connectWorkbenchTabs, WorkbenchTabDocking"
+        "Also exports: TabView, WorkbenchTab, WorkbenchTabsSnapshot, WorkbenchTabsActions, WorkbenchTabsProvider, WorkbenchTabAsideHandler, workbenchTabs, connectWorkbenchTabs, WorkbenchTabDocking, TabProjectChip, TabProjectMarkPaint, TabProjectMark"
       ],
       "source": "plugins/@dshfiles/workbench/src/tabs.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "publicSymbol": "TabPlaceGlyphs",
+      "importFrom": "@dshfiles/workbench/tab-status",
+      "owner": "@dshfiles/workbench",
+      "source": "plugins/@dshfiles/workbench/src/tab-status.tsx:93",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "key": "registry:@dshfiles/workbench.tab-place-glyph",
+      "kind": "registry",
+      "title": "TabPlaceGlyphs",
+      "summary": "Contribution registry owned by @dshfiles/workbench.",
+      "scope": "client",
+      "mode": "many contributors",
+      "registration": "metadata?.plugin?.add(TabPlaceGlyphs, { … })",
+      "risk": "additive",
+      "riskNote": "Additive: each contribution adds an entry; @dshfiles/workbench renders nothing for it when absent.",
+      "details": [
+        "Registry id: @dshfiles/workbench.tab-place-glyph"
+      ],
       "docs": "docs/plugin-boundaries.md",
       "command": null
     },
@@ -3264,6 +3778,106 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "command": null
     },
     {
+      "key": "module:@dshfiles/workspace-folder-picker/project-tone",
+      "kind": "module",
+      "title": "@dshfiles/workspace-folder-picker/project-tone",
+      "summary": "A project's colour: one of the six palette tones, or any `#rrggbb` the operator picked.",
+      "publicSymbol": "ProjectColorChoice, ProjectColorEntry, ProjectToneName, ProjectTone",
+      "importFrom": "@dshfiles/workspace-folder-picker/project-tone",
+      "owner": "@dshfiles/workspace-folder-picker",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/workspace-folder-picker/src/project-tone.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/workspace-folder-picker/project-name",
+      "kind": "module",
+      "title": "@dshfiles/workspace-folder-picker/project-name",
+      "summary": "One project's chip label, stored in the plugin's settings keyed by absolute project folder.",
+      "publicSymbol": "ProjectNameEntry, ProjectName",
+      "importFrom": "@dshfiles/workspace-folder-picker/project-name",
+      "owner": "@dshfiles/workspace-folder-picker",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/workspace-folder-picker/src/project-name.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/workspace-folder-picker/settings",
+      "kind": "module",
+      "title": "@dshfiles/workspace-folder-picker/settings",
+      "summary": "Public module of @dshfiles/workspace-folder-picker.",
+      "publicSymbol": "workspaceFolderPickerSettings",
+      "importFrom": "@dshfiles/workspace-folder-picker/settings",
+      "owner": "@dshfiles/workspace-folder-picker",
+      "scope": "client or host",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/workspace-folder-picker/src/settings.ts",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/workspace-folder-picker/project-create-dialog",
+      "kind": "module",
+      "title": "@dshfiles/workspace-folder-picker/project-create-dialog",
+      "summary": "Public module of @dshfiles/workspace-folder-picker.",
+      "publicSymbol": "ProjectCreateDialog",
+      "importFrom": "@dshfiles/workspace-folder-picker/project-create-dialog",
+      "owner": "@dshfiles/workspace-folder-picker",
+      "scope": "client",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/workspace-folder-picker/src/project-create-dialog.tsx",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
+      "key": "module:@dshfiles/workspace-folder-picker/project-clone-dialog",
+      "kind": "module",
+      "title": "@dshfiles/workspace-folder-picker/project-clone-dialog",
+      "summary": "Public module of @dshfiles/workspace-folder-picker.",
+      "publicSymbol": "ProjectCloneDialog",
+      "importFrom": "@dshfiles/workspace-folder-picker/project-clone-dialog",
+      "owner": "@dshfiles/workspace-folder-picker",
+      "scope": "client",
+      "mode": "shared types and helpers",
+      "registration": "import",
+      "risk": "additive",
+      "riskNote": "Importing it adds a dependency on its owner; it registers nothing by itself.",
+      "occupancy": "unavailable",
+      "occupants": [],
+      "details": [],
+      "source": "plugins/@dshfiles/workspace-folder-picker/src/project-clone-dialog.tsx",
+      "docs": "docs/plugin-boundaries.md",
+      "command": null
+    },
+    {
       "key": "surface:command",
       "kind": "surface",
       "title": "command",
@@ -3312,7 +3926,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/activity-timeline › inbox-push"
       ],
       "details": [
-        "Used by 83 catalog feature(s)",
+        "Used by 88 catalog feature(s)",
         "Destinations in use: agents, inbox, knowledge, land, observe, settings, threads, work"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3422,7 +4036,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/backlog › inline-title-edit"
       ],
       "details": [
-        "Used by 35 catalog feature(s)",
+        "Used by 36 catalog feature(s)",
         "Destinations in use: inbox, knowledge, land, observe, settings, threads, work"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3444,13 +4058,13 @@ export const GUIDE_CATALOG: GuideCatalog = {
       "riskNote": "Catalog metadata only; features:check validates the surface/destination pair.",
       "occupancy": "static",
       "occupants": [
+        "@dshfiles/activity-timeline › thread-question-strip",
         "@dshfiles/agent-plan › plan-card",
         "@dshfiles/agent-plan › failure-card",
-        "@dshfiles/agent-questions › root-timed-questions",
-        "@dshfiles/agent-questions › question-card-layout"
+        "@dshfiles/agent-questions › root-timed-questions"
       ],
       "details": [
-        "Used by 41 catalog feature(s)",
+        "Used by 46 catalog feature(s)",
         "Destinations in use: transcript"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3478,7 +4092,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/agent-preset › draft-preset-selection"
       ],
       "details": [
-        "Used by 70 catalog feature(s)",
+        "Used by 72 catalog feature(s)",
         "Destinations in use: composer"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3531,10 +4145,10 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/ai-accounts › quick-account-setup",
         "@dshfiles/ai-accounts › account-lifecycle",
         "@dshfiles/ai-accounts › reference-dashboard",
-        "@dshfiles/ai-accounts › model-routing"
+        "@dshfiles/ai-accounts › antigravity-accounts"
       ],
       "details": [
-        "Used by 63 catalog feature(s)",
+        "Used by 70 catalog feature(s)",
         "Destinations in use: settings"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3562,7 +4176,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/agent-questions › cross-thread-question-inbox"
       ],
       "details": [
-        "Used by 19 catalog feature(s)",
+        "Used by 20 catalog feature(s)",
         "Destinations in use: inbox"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3618,7 +4232,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/agent-questions › bounded-batch-resolution"
       ],
       "details": [
-        "Used by 28 catalog feature(s)",
+        "Used by 38 catalog feature(s)",
         "Destinations in use: none"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",
@@ -3646,7 +4260,7 @@ export const GUIDE_CATALOG: GuideCatalog = {
         "@dshfiles/agent-telemetry › agent-turn-spans"
       ],
       "details": [
-        "Used by 132 catalog feature(s)",
+        "Used by 149 catalog feature(s)",
         "Destinations in use: none"
       ],
       "source": "tooling/dshx/packages/dshx/src/project/features.ts",

@@ -26,7 +26,14 @@ list, a span waterfall, a per-span attribute panel, log search correlated with t
 charts, a service/operation overview and error groups.
 
 It is a generic viewer: anything that speaks OTLP/HTTP can send to it, with any `service.name`, resource, scope,
-span kind or attribute key. DSH-specific touches are enrichments only: a span carrying `dsh.session.id` gets an
+span kind or attribute key. Select a row and choose **Zoom to selected span** to fit its recorded interval. The axis
+starts at the displayed trace offset; overlapping bars are clipped, while all rows, details and full-trace totals stay
+available. **Show full trace** restores the original scale. The view refreshes from stored OTLP batches, not from live
+span-start events: a recorded trace can still receive more spans.
+
+![Zoomed waterfall with synthetic spans at phone width](docs/screenshots/trace-explorer-zoom.png)
+
+DSH-specific touches are enrichments only: a span carrying `dsh.session.id` gets an
 **Open thread** button that lands Chat on its turn, step or tool call, each turn's footer gets a **Trace** button,
 and `dshx.cost.usd` shows as list-price cost ([below](#trace--transcript-links)).
 
@@ -60,7 +67,7 @@ interaction made as client spans and the Host spans those calls caused nested un
 ## Per-thread Traces facet
 
 Every thread gets a **Traces** facet in its thread panel (productivity pass Q5: the thread header has no view tabs; the
-stage is always Chat). Open it from the header's **More thread actions › Open Traces**, a turn's **Trace** button or any
+stage is always Chat). Open it from the header's **More thread actions › Open in › Traces**, a turn's **Trace** button or any
 pane's **Choose a view**, as a movable pane. It is still registered as a `conversation.view` entry
 (`order: 11`, after Trajectory at 10, which only shows with developer tools on); Rich Composer turns every non-Chat view
 into a facet (`@dshfiles/rich-composer/thread-views`). It shows that thread's telemetry only:
@@ -157,7 +164,7 @@ Replaces session replay: the transcript is the replay, and each side links to th
 
 Both directions use DSH's own Conversation View focus request — every `conversation.view` entry is handed
 `openView(view, focus)` and the `viewRequest` addressed to it — plus the owned Chat fork's
-[`@dshfiles/chat/chat-focus`](../chat/README.md#focus-a-turn-step-or-tool-call-from-another-plugin) contract: the
+[`@dshfiles/chat/chat-focus`](../chat/README.md#focus-a-turn-step-tool-call-or-message-from-another-plugin) contract: the
 focus encoding, the pending request a panel leaves before it opens a thread, and the View opener Chat hands its Turn
 action rows. With the stock Chat row the Trace button does not render and Open thread opens the thread unfocused.
 

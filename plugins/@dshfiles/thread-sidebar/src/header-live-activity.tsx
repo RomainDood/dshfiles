@@ -1,35 +1,26 @@
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { StatusGlyph } from '@dshfiles/plugin-ui/components/work-status'
 import { cn } from '@dshfiles/plugin-ui/lib/utils'
-import { PluginQueryProvider } from '@dshfiles/plugin-ui/query'
-import { useEffect, useMemo } from 'react'
-import { LiveActivityLine, useLiveTurns } from './live-activity.js'
-import type { THREAD_SIDEBAR_LOCALE_NAMESPACE } from './locales.js'
-import { HostSnapshotsModel } from './snapshots.js'
-
-type HeaderLiveActivityProps = Pick<PropsRuntime<'conversation.session.header.utilities'>, 'sessionId' | 'useSessions'> &
-  Pick<PropsLocale<typeof THREAD_SIDEBAR_LOCALE_NAMESPACE>, 't'>
-
-const NO_IDS: readonly string[] = []
+import { useEffect } from 'react'
+import { LiveElapsed } from '@dshfiles/plugin-ui/components/live-elapsed'
+import { LiveActivityLine, type LiveTurnView } from './live-activity.js'
 
 /**
- * The thread header's working signal (polish pass b:r4et): while the thread runs, the synced spinner and the same live
- * activity line its row shows ("Running pnpm test · 1m 12s"). It reads the sidebar's shared live-turns query, so the
- * header adds no poll of its own, and it renders nothing while the thread is idle.
+ * A subagent's working signal on its title line (SubagentHeaderLineage): the synced spinner and the same live activity
+ * line its row shows ("Running pnpm test · 1m 12s"). The parent thread's header no longer draws one (upstream #337: the
+ * thread row and the working tab already say so). It sheds parts by the row's width: the elapsed time first, then the
+ * step, leaving the glyph.
  *
- * b:czs9: it never shrinks below what it shows, so its elapsed time cannot spill onto the workspace chip beside it.
- * Instead it sheds parts by the header row's width (the row is an inline-size container): the elapsed time first,
- * then the step, leaving the spinner. The workspace chip sheds its label and count at narrower tiers.
+ * A turn that waits for the user is not Working (unslop H8): it shows the Needs-you glyph and label, and the glyph is
+ * what stays in a narrow pane, so a blocked thread never reads as a busy one. That holds for a question (the turn's
+ * open call says so) and for an approval or any other pending interaction (the thread's own status says so).
  */
-const HeaderLiveActivityBody = (props: HeaderLiveActivityProps): JSX.Element | null => {
-  const sessionState = props.useSessions(HostSnapshotsModel.selectStableSessionListState)
-  const session = sessionState.byId[props.sessionId]
-  const running = session !== undefined && session.running && !session.blank
-  const ids = useMemo(() => (running ? [props.sessionId] : NO_IDS), [props.sessionId, running])
-  const turns = useLiveTurns(ids, sessionState.phase === 'ready')
-  if (!running) return null
-  const turn = turns.get(props.sessionId)
+export const HeaderLiveSignal = (props: {
+  readonly turn: LiveTurnView | undefined
+  /** The thread holds a pending interaction (an approval, a plan review, a question): nothing runs until the user acts. */
+  readonly waitingOnYou?: boolean
+  readonly labels: { readonly working: string; readonly needsYou: string }
+}): JSX.Element => {
+  const needsYou = props.turn?.needsYou === true || props.waitingOnYou === true
   return (
     <span
       className={cn(
@@ -37,19 +28,34 @@ const HeaderLiveActivityBody = (props: HeaderLiveActivityProps): JSX.Element | n
         'dshx:@max-[36rem]:[&_[data-live-elapsed]]:hidden dshx:@max-[36rem]:[&_[data-live-elapsed-separator]]:hidden dshx:@max-[32rem]:[&_[data-live-step]]:hidden',
       )}
       data-testid="thread-header-live-activity"
-      role="status"
+      data-needs-you={needsYou ? '' : undefined}
     >
-      <StatusGlyph label={props.t('threadSidebarWorking')} status="working" />
-      <LiveActivityLine active startedAt={turn?.startedAt} step={turn?.step ?? props.t('threadSidebarWorking')} />
+      {/* A screen reader hears the status word when it changes, once: never the step or the clock beside it (D14). */}
+      <span className="dshx:sr-only" aria-live="polite" data-header-status-announcer="">
+        {needsYou ? props.labels.needsYou : props.labels.working}
+      </span>
+      <StatusGlyph label={needsYou ? props.labels.needsYou : props.labels.working} status={needsYou ? 'needs-you' : 'working'} />
+      {needsYou ? (
+        // No shimmer: nothing progresses until the user answers. The clock says how long it has waited.
+        <span className="dshx:flex dshx:min-w-0 dshx:items-center dshx:gap-1 dshx:text-foreground">
+          <span className="dshx:min-w-0 dshx:truncate" data-live-step="">
+            {props.labels.needsYou}
+          </span>
+          {props.turn?.startedAt === undefined ? null : (
+            <>
+              <span aria-hidden="true" data-live-elapsed-separator="">
+                ·
+              </span>
+              <LiveElapsed active className="dshx:shrink-0 dshx:text-muted-foreground" since={props.turn.startedAt} />
+            </>
+          )}
+        </span>
+      ) : (
+        <LiveActivityLine active startedAt={props.turn?.startedAt} step={props.turn?.step ?? props.labels.working} />
+      )}
     </span>
   )
 }
-
-export const HeaderLiveActivity = (props: HeaderLiveActivityProps): JSX.Element => (
-  <PluginQueryProvider>
-    <HeaderLiveActivityBody {...props} />
-  </PluginQueryProvider>
-)
 
 const TITLE_PREFIX = /^⟳ \d+ · /u
 

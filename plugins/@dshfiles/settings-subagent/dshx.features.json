@@ -5,7 +5,8 @@
     {
       "id": "subagent-settings",
       "title": "Subagent settings",
-      "summary": "The native Subagent plugin page (recursion depth, concurrent count and subagent model selection) from one owned fork of the stock row. Behaviour is the native one; the model catalog read waits for the page's first connected generation instead of being repeated by its first reset, and joins any other page-wide read of the catalog in flight.",
+      "summary": "Set how deep subagents can nest, how many run at once and which model they use.",
+      "details": "The native Subagent plugin page (recursion depth, concurrent count and subagent model selection) from one owned fork of the stock row. Behaviour is the native one; the model catalog read waits for the page's first connected generation instead of being repeated by its first reset, and joins any other page-wide read of the catalog in flight.",
       "surfaces": ["client", "settings"],
       "surface": "settingsSection",
       "destination": "settings",
@@ -43,13 +44,19 @@
           "kind": "unit-test",
           "id": "settings-subagent.catalog-read-once",
           "file": "plugins/@dshfiles/settings-subagent/tests/catalog-read.test.ts",
-          "testName": "reads once at boot: the read waits for the first connected generation, which needs no reread"
+          "testName": "reads once when shown: the read waits for the first connected generation, which needs no reread"
         },
         {
           "kind": "unit-test",
           "id": "settings-subagent.catalog-read-shared",
           "file": "plugins/@dshfiles/settings-subagent/tests/catalog-read.test.ts",
           "testName": "shares one request with another owner reading the catalog at the same time"
+        },
+        {
+          "kind": "unit-test",
+          "id": "settings-subagent.catalog-read-while-shown",
+          "file": "plugins/@dshfiles/settings-subagent/tests/catalog-read.test.ts",
+          "testName": "reads nothing on a settings write while no renderer shows the card, and catches up when it is shown"
         }
       ]
     }

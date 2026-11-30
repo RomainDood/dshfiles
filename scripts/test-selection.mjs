@@ -86,6 +86,13 @@ const testFilesOf = directory => {
  * Whether the test imports its own package by name (which resolves to dist). A bare mention — a `packageId`, a
  * fixture label, a snapshot — does not need a build.
  */
+/**
+ * Whether a test names a build output path it may load: `./dist/…`, `${root}/dist/…`, `plugins/x/dist/…`. A literal that
+ * starts with `/` (`/Users/someone/…/dist/cli/bin.js`, `/pkg/dist/index.js`) is a machine-independent fixture string: a
+ * checked-in test cannot load an absolute path, so it neither needs a build nor makes a dependent test run.
+ */
+const namesDistPath = content => /['"`](?!\/)[^'"`\n]*\/dist\//u.test(content)
+
 const importsBuiltName = (content, name) =>
   new RegExp(`(?:from\\s*['"]|import\\(\\s*['"])${name.replace(/[.\\/]/gu, '\\$&')}(?:/[^'"]*)?['"]`, 'u').test(content)
 
@@ -98,8 +105,7 @@ const buildRequiredFor = ({ packages, sharedChecks }) => {
   for (const packageInfo of packages) {
     for (const testFile of testFilesOf(join(repositoryRoot, packageInfo.directory))) {
       const content = readFileSync(testFile, 'utf8')
-      if (/['"`][^'"`\n]*\/dist\//.test(content))
-        return { required: true, reason: `${packageInfo.name} test loads dist: ${relative(repositoryRoot, testFile)}` }
+      if (namesDistPath(content)) return { required: true, reason: `${packageInfo.name} test loads dist: ${relative(repositoryRoot, testFile)}` }
       if (importsBuiltName(content, packageInfo.name))
         return { required: true, reason: `${packageInfo.name} test imports its built package name: ${relative(repositoryRoot, testFile)}` }
     }
@@ -163,7 +169,7 @@ const reachesChangedPackage = (startFile, changedPackages) => {
 const bootsBuiltBundle = path => {
   const content = readFileSync(path, 'utf8')
   return (
-    /['"`][^'"`\n]*\/dist\//.test(content) ||
+    namesDistPath(content) ||
     /(spawnSync|spawn|execFileSync)\(\s*['"](dsh|node)['"]/.test(content) ||
     /(spawnSync|spawn|execFileSync)\(\s*process\.execPath/.test(content)
   )
@@ -212,6 +218,13 @@ const run = ({ args, cwd = repositoryRoot }) => {
   const result = spawnSync('pnpm', args, { cwd, stdio: 'inherit', env: { ...process.env, TURBO_CACHE_DIR: turboCacheDir() } })
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
+}
+
+const vitestFlags = (scriptArgs = '') => {
+  const flags = scriptArgs.split(' ').filter(Boolean)
+  // Treat --passWithNoTests as a default, not an override of the package's option.
+  if (!flags.some(flag => /^--(?:no-)?(?:passWithNoTests|pass-with-no-tests)(?:=|$)/.test(flag))) flags.push('--passWithNoTests')
+  return flags
 }
 
 const main = () => {
@@ -303,8 +316,7 @@ const main = () => {
       continue
     }
     const commandMatch = /^vitest run(?: (.*))?$/.exec(packageInfo.test)
-    const commandFlags = commandMatch === null ? [] : (commandMatch[1] ?? '').split(' ').filter(Boolean)
-    run({ args: ['exec', 'vitest', 'run', ...tests, ...commandFlags, '--passWithNoTests'], cwd: join(repositoryRoot, packageInfo.directory) })
+    run({ args: ['exec', 'vitest', 'run', ...tests, ...vitestFlags(commandMatch?.[1])], cwd: join(repositoryRoot, packageInfo.directory) })
   }
   for (const packageInfo of selection.filter(packageInfo => packageInfo.mode === 'related')) {
     const match = /^vitest run(?: (.*))?$/.exec(packageInfo.test)
@@ -312,11 +324,10 @@ const main = () => {
       run({ args: ['exec', 'turbo', 'run', 'test', `--filter=${packageInfo.name}`] })
       continue
     }
-    const flags = (match[1] ?? '').split(' ').filter(Boolean)
     const args = values.since
       ? ['run', `--changed=${values.since}`]
       : ['related', '--run', ...packageInfo.files.map(path => relative(packageInfo.directory, path))]
-    run({ args: ['exec', 'vitest', ...args, ...flags, '--passWithNoTests'], cwd: join(repositoryRoot, packageInfo.directory) })
+    run({ args: ['exec', 'vitest', ...args, ...vitestFlags(match[1])], cwd: join(repositoryRoot, packageInfo.directory) })
   }
 }
 

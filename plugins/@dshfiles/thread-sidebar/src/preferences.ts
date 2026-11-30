@@ -74,6 +74,7 @@ const preferencesInputFields = {
     Schema.Number.check(Schema.isFinite()).check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)).check(Schema.isLessThanOrEqualTo(720)),
     () => DEFAULT_PREFERENCES.subagentSettleHours,
   ),
+  remindersWakeEnabled: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.remindersWakeEnabled),
   scanIntervalMinutes: Schema.Number.check(Schema.isFinite())
     .check(Schema.isInt())
     .check(Schema.isGreaterThanOrEqualTo(1))
@@ -133,8 +134,11 @@ const preferencesInputFields = {
   headerMode: Schema.Literals(['compact', 'expanded']),
   hideBrandLogo: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.hideBrandLogo),
   phoneEdgeSwipePanels: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.phoneEdgeSwipePanels),
+  phoneNavigation: SchemaHelpers.withDecodedDefault(Schema.Literals(['stack', 'drawer']), () => DEFAULT_PREFERENCES.phoneNavigation),
   showFooter: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.showFooter),
   showRailActions: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.showRailActions),
+  showRailRestart: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.showRailRestart),
+  showDeveloperPages: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.showDeveloperPages),
   headerRegionHeight: SchemaHelpers.withDecodedDefault(
     Schema.NullOr(
       Schema.Number.check(Schema.isFinite()).check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(40)).check(Schema.isLessThanOrEqualTo(10000)),
@@ -202,6 +206,10 @@ const preferencesInputFields = {
     Schema.Number.check(Schema.isFinite()).check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)).check(Schema.isLessThanOrEqualTo(60)),
     () => DEFAULT_PREFERENCES.notificationDurationSeconds,
   ),
+  notificationReminderMinutes: SchemaHelpers.withDecodedDefault(
+    Schema.Number.check(Schema.isFinite()).check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)).check(Schema.isLessThanOrEqualTo(60)),
+    () => DEFAULT_PREFERENCES.notificationReminderMinutes,
+  ),
   applyActionsToChildThreads: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.applyActionsToChildThreads),
   resumeAfterRestart: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.resumeAfterRestart),
   resumeAfterRestartMaxThreads: SchemaHelpers.withDecodedDefault(
@@ -219,6 +227,7 @@ const preferencesInputFields = {
   ),
   subscriptionNoticeLevel: SchemaHelpers.withDecodedDefault(Schema.Literals(SUBSCRIPTION_NOTICE_LEVELS), () => DEFAULT_PREFERENCES.subscriptionNoticeLevel),
   subscriptionDelivery: SchemaHelpers.withDecodedDefault(Schema.Literals(SUBSCRIPTION_DELIVERY_MODES), () => DEFAULT_PREFERENCES.subscriptionDelivery),
+  notifyUserRateLimit: SchemaHelpers.withDecodedDefault(Schema.Boolean, () => DEFAULT_PREFERENCES.notifyUserRateLimit),
   maxChildren: SchemaHelpers.withDecodedDefault(
     Schema.Number.check(Schema.isFinite()).check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(1)).check(Schema.isLessThanOrEqualTo(50)),
     () => DEFAULT_PREFERENCES.maxChildren,

@@ -13,6 +13,7 @@
  * trigger instead of a parallel tree.
  */
 
+import { CommandMenuLaunch } from '../input/command-menu-launch.ts'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
@@ -38,10 +39,15 @@ import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
 import { parsePastedComposerText } from '../../paste-references.ts'
 import { LargePasteModel } from '../../large-paste.ts'
+import { usePhoneThreadTool } from '../../phone-thread-menu.tsx'
+import { GaugeIcon } from '@dshfiles/plugin-ui/icons'
+import { RpcFailure } from '../../rpc-failure.ts'
+import { useTriggerMenuRoom } from '../../trigger-menu-room.ts'
+import { SendWhenUploaded, settleHeldSend, uploadGate, type HeldDraft, type HeldSend, type UploadGate } from '../../held-send.ts'
 import { isImageMediaType, withCanonicalImageType } from '../canonical-image-type.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { AnnotationsPill } from './AnnotationsPill.tsx'
-import { observeControlRow } from './control-row-layout.ts'
+import { observeControlRow, PHONE_BAR_QUERY } from './control-row-layout.ts'
 import css from './InputBar.module.css'
 
 const noSubscription = (): (() => void) => () => {}
@@ -62,6 +68,22 @@ const FRESH_DRAFT_WAIT_MS = 15_000
 const MOD = typeof navigator !== 'undefined' && /mac|iphone|ipad/iu.test(navigator.userAgent) ? '⌘' : 'Ctrl+'
 
 const COMPOSER_ALERT_MS = 5000
+
+const heldProgressText = (gate: UploadGate): string => {
+  if (gate.kind !== 'uploading') return ''
+  return gate.fraction === undefined ? `${gate.ready}/${gate.total}` : `${Math.round(gate.fraction * 100)}%`
+}
+
+/** The held send's glyph: a ring that fills as the uploads progress. */
+const HeldGlyph = ({ fraction }: { readonly fraction: number | undefined }) => (
+  <svg className={fraction === undefined ? css.sendingSpinner : undefined} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+    {fraction === undefined
+      ? <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      : <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.max(4, fraction * 100)} 100`} transform="rotate(-90 8 8)" />}
+    <rect x="6" y="6" width="4" height="4" rx="1" fill="currentColor" />
+  </svg>
+)
 
 /** A composer warning in the line above the card; it leaves after a few seconds or on a tap. */
 const ComposerAlert = ({ text, onDone }: { readonly text: string; readonly onDone: () => void }) => {
@@ -85,9 +107,10 @@ const ComposerAlert = ({ text, onDone }: { readonly text: string; readonly onDon
  */
 function SendGlyph({ mode }: { readonly mode: 'stop' | 'steer' | 'queue' | 'send' }) {
   if (mode === 'stop') {
+    // Council round 25, item 6: a 10px ink square in the quiet ghost circle.
     return (
-      <svg className={css.sendGlyph} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-        <rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor" />
+      <svg className={css.sendGlyph} viewBox="0 0 16 16" width="16" height="16" aria-hidden data-stop-glyph="">
+        <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" />
       </svg>
     )
   }
@@ -139,7 +162,7 @@ export const InputBar = memo(function InputBar({
   const uploadDenied = useAccess('fileUploads/upload') === false
   const stopAction = cancelDenied ? undefined : stop
   void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
-  const commandMenuOpen = useMenuLauncher(source => source === 'command')
+  const commandMenuOpen = useMenuLauncher(CommandMenuLaunch.isOpen)
   const [activity, setActivity] = useState(false)
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
@@ -159,6 +182,35 @@ export const InputBar = memo(function InputBar({
   const planActive = useProjection('plan', plan => plan !== undefined && (plan.pending ? !plan.active : plan.active))
   // The narrow meter line's ⋯: its readings on a second line (b:gyk7).
   const [metaExpanded, setMetaExpanded] = useState(false)
+  // Council round 13 C5: a phone hides the passive meter line, so its readings are a row of the thread bar's ⋯ sheet.
+  // Picking it lays the line out expanded (the phone rule shows an expanded line) and focuses the line's toggle, which
+  // folds it away again.
+  const meterMoreRef = useRef<HTMLButtonElement | null>(null)
+  const focusMeterMore = useRef(false)
+  usePhoneThreadTool({
+    id: '@dshfiles/rich-composer/thread-details',
+    label: t('runRow.moreDetails'),
+    icon: <GaugeIcon />,
+    open: () => {
+      focusMeterMore.current = true
+      setMetaExpanded(true)
+    },
+    available: variant === 'composer' && sessionId !== undefined,
+  })
+  // Folding the line from its toggle: where the folded line leaves the page (a phone), focus returns to the
+  // thread bar's ⋯ the readings were opened from, instead of dropping to the page (or raising the keyboard).
+  const refocusAfterFold = useRef(false)
+  useEffect(() => {
+    if (metaExpanded && focusMeterMore.current) {
+      focusMeterMore.current = false
+      meterMoreRef.current?.focus()
+    }
+    if (metaExpanded || !refocusAfterFold.current) return
+    refocusAfterFold.current = false
+    const toggle = meterMoreRef.current
+    if (toggle !== null && toggle.getClientRects().length > 0) return
+    document.querySelector<HTMLElement>('[data-conversation-phone-bar] [data-phone-thread-menu]')?.focus()
+  }, [metaExpanded])
   // Absent (undefined: no frame yet) and cleared (null) both mean no goal.
   const hasGoal = useProjection('goal', goal => goal != null)
   // Session-maybe: the machine faces are absent together while no session is
@@ -170,18 +222,16 @@ export const InputBar = memo(function InputBar({
     () => input === undefined || resolveDraftAttachments === undefined ? [] : resolveDraftAttachments(input.attachmentIds),
     [resolveDraftAttachments, input?.attachmentIds],
   )
-  const annotationCount = useSyncExternalStore(
+  const annotations = useSyncExternalStore(
     keyboard?.annotations.subscribe ?? noSubscription,
-    () => keyboard?.annotations.snapshot().length ?? 0,
+    () => keyboard?.annotations.snapshot(),
   )
+  const annotationCount = annotations?.length ?? 0
   const empty = draft.trim() === '' && attachments.length === 0 && annotationCount === 0
+  const annotationsKey = useMemo(() => JSON.stringify(annotations ?? []), [annotations])
   const uploads = useFileUploads(snapshot => snapshot)
-  // Send waits for every picked file and every uploading image: uploading and
-  // failed drafts both hold the gate (a failed upload is retried or removed,
-  // never silently dropped). An image draft without an upload sends inline.
-  const uploadsPending = attachments.some(attachment => attachment.kind === 'file'
-    ? uploads[attachment.id]?.status !== 'ready'
-    : uploads[attachment.id] !== undefined && uploads[attachment.id]?.status !== 'ready')
+  const gateState = useMemo(() => uploadGate({ attachments, uploads }), [attachments, uploads])
+  const uploadsPending = gateState.kind !== 'clear'
   // Transient error banner (machine notices, image-intake rejections, and
   // prompt failures): the seq keys the Toast so an identical repeated message
   // restarts the hold-then-fade cycle instead of reusing the faded one.
@@ -219,7 +269,8 @@ export const InputBar = memo(function InputBar({
     }
     showToast(error.code === 'session/attachment-invalid' || error.code === 'subagent/attachment-invalid'
       ? attachmentErrorText(t, error.details.reason, imageLimits)
-      : `${error.message} (${error.code})`)
+      // dshfiles (round four D7): one sentence from the kit's error copy, never the endpoint or the code.
+      : RpcFailure.sentence({ subject: 'Your message', error, kept: t('error.promptKept') }))
   }, [promptError, showToast, t, imageLimits])
   useEffect(() => {
     if (notice?.level === 'error') showToast(notice.text)
@@ -228,9 +279,14 @@ export const InputBar = memo(function InputBar({
   useLayoutEffect(() => {
     const row = rowRef.current
     if (row === null) return
-    return observeControlRow(row, { iconStep: () => !row.classList.contains(css.rowHero ?? '') })
+    const hero = (): boolean => row.classList.contains(css.rowHero ?? '')
+    // Unslop r5 C3: a started thread's bar on a phone shows the model as its brand mark and the mode as its icon.
+    const phone = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(PHONE_BAR_QUERY).matches
+    return observeControlRow(row, { iconStep: () => !hero(), markStep: () => !hero() && phone() })
   }, [])
   const cardRef = useRef<HTMLDivElement | null>(null)
+  // dshfiles (round four R12): the `@`/`/` list stays between the top bar and the keyboard on a phone.
+  useTriggerMenuRoom(cardRef)
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
@@ -451,15 +507,52 @@ export const InputBar = memo(function InputBar({
   }, [draft, machineBusy])
   const draftPage = variant === 'hero'
 
+  // Send pressed while uploads run waits for them and then goes out by itself, in the mode it was pressed for; an edit
+  // to what it would send, a failed upload or a press on the waiting Send drops it.
+  const sendWhenUploaded = useSyncExternalStore(SendWhenUploaded.subscribe, SendWhenUploaded.get)
+  const [heldSend, setHeldSend] = useState<HeldSend | null>(null)
+  useEffect(() => { setHeldSend(null) }, [sessionId])
+  const currentDraft = useMemo<HeldDraft>(() => ({
+    draft,
+    attachmentIds: input?.attachmentIds ?? [],
+    annotations: annotationsKey,
+    mode: planActive === true ? 'plan' : 'act',
+  }), [draft, input?.attachmentIds, annotationsKey, planActive])
+  const holdSend = useCallback((request: Omit<HeldSend, 'held'>): void => {
+    if (!sendWhenUploaded || gateState.kind === 'failed') {
+      showToast(uploadsHeldText)
+      return
+    }
+    setHeldSend({ held: currentDraft, ...request })
+  }, [sendWhenUploaded, gateState.kind, showToast, uploadsHeldText, currentDraft])
+  const cancelHeldSend = useCallback((): void => { setHeldSend(null) }, [])
+  useEffect(() => {
+    if (heldSend === null) return
+    const outcome = settleHeldSend({
+      pending: heldSend,
+      current: currentDraft,
+      gate: gateState,
+      canSubmit: keyboard !== undefined && !disabled && !machineBusy,
+    })
+    if (outcome.kind === 'wait') return
+    setHeldSend(null)
+    if (outcome.kind === 'cancel') {
+      if (outcome.reason === 'failed') showToast(uploadsHeldText)
+      return
+    }
+    keyboard?.submit(outcome.mode, outcome.source)
+    if (outcome.freshDraft) requestFreshDraft()
+  }, [heldSend, currentDraft, gateState, keyboard, disabled, machineBusy, showToast, uploadsHeldText, requestFreshDraft])
+
   // The keymap handlers read live bar state through this ref so the editor
   // registration survives re-renders without re-arming per keystroke.
   const gate = useRef({
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, pasteText, uploadsPending, uploadsHeldText, showToast, canAcceptDrop, promptHistory, replaceDraft, draftPage, requestFreshDraft,
+    intakeFiles, pasteText, uploadsPending, holdSend, canAcceptDrop, promptHistory, replaceDraft, draftPage, requestFreshDraft,
   })
   gate.current = {
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, pasteText, uploadsPending, uploadsHeldText, showToast, canAcceptDrop, promptHistory, replaceDraft, draftPage, requestFreshDraft,
+    intakeFiles, pasteText, uploadsPending, holdSend, canAcceptDrop, promptHistory, replaceDraft, draftPage, requestFreshDraft,
   }
 
   useEffect(() => {
@@ -542,10 +635,13 @@ export const InputBar = memo(function InputBar({
   // button (no pending upload) over a non-empty draft that is neither a
   // claimed command nor a `/` line headed for adjudication — so it never
   // describes a delivery the click cannot or does not perform; every other
-  // state keeps plain Send. A continuable child keeps Send primary and
-  // exposes Stop independently, and so does a running session while a
-  // message waits for the Host.
-  const primaryStops = running && subagent === null && !sending && (empty || blocked !== undefined)
+  // state keeps plain Send. A continuable child exposes Stop independently
+  // once a draft brings Send back, and so does a running session while a
+  // message waits for the Host. dshfiles (council round 25, item 6): with
+  // nothing to send, a running continuable child shows the one Stop in
+  // Send's seat too, not a Stop beside a disabled Send; what a click, Enter
+  // or a typed draft does is unchanged.
+  const primaryStops = running && (subagent === null || continuable) && !sending && (empty || blocked !== undefined)
   const primaryRetries = !running && subagent === null && empty && retryableFailure !== undefined
     && !pendingHumanInput && historyOpen && !submissionPending && !disabled && input.queue.length === 0
     && input.phase === 'plain' && retry !== undefined
@@ -557,11 +653,13 @@ export const InputBar = memo(function InputBar({
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
   // Visual refresh T3.3: one round button whose glyph says what a click does now — send, queue behind the running
   // turn, steer into it, or stop; upstream adds the Host-acceptance wait and continuing a retryable failure.
-  const sendMode: 'stop' | 'sending' | 'continue' | 'steer' | 'queue' | 'send' = primaryStops
+  const sendMode: 'stop' | 'sending' | 'held' | 'continue' | 'steer' | 'queue' | 'send' = primaryStops
     ? 'stop'
     : sending
       ? 'sending'
-      : primaryRetries
+      : heldSend !== null
+        ? 'held'
+        : primaryRetries
         ? 'continue'
         : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
           ? primarySubmitMode === 'steer' ? 'steer' : 'queue'
@@ -569,6 +667,7 @@ export const InputBar = memo(function InputBar({
   const primaryLabel = {
     stop: t('input.stop'),
     sending: t('input.sending'),
+    held: t('input.send.heldAria'),
     continue: t('input.continue'),
     steer: t('input.send.steer'),
     queue: t('input.send.queue'),
@@ -581,7 +680,7 @@ export const InputBar = memo(function InputBar({
     : running && steeringAvailable
       ? primarySubmitMode === 'steer' ? t('input.send.queue') : t('input.send.steer')
       : t('input.send.whileRunning')
-  const sendTooltip = sendMode === 'stop' || sendMode === 'sending' || sendMode === 'continue'
+  const sendTooltip = sendMode === 'stop' || sendMode === 'sending' || sendMode === 'held' || sendMode === 'continue'
     ? primaryLabel
     : `${primaryLabel} ↵ · ${acceleratedLabel} ${MOD}↵ · ${t('input.send.newThread')} ${MOD}⌥↵`
   const onPrimary = (): void => {
@@ -593,10 +692,13 @@ export const InputBar = memo(function InputBar({
       retry(retryableFailure)
       return
     }
+    if (heldSend !== null) {
+      cancelHeldSend()
+      return
+    }
     if (keyboard === undefined) return // absent machine: the button is disabled
-    // A held send says why instead of sitting disabled: a tap on a phone has no tooltip to read.
     if (uploadsPending) {
-      showToast(uploadsHeldText)
+      holdSend({ mode: primarySubmitMode, source: 'click', freshDraft: false })
       return
     }
     /* v8 ignore next -- defensive: the primary button is disabled for empty and disabled states. */
@@ -664,6 +766,14 @@ export const InputBar = memo(function InputBar({
           anchor={cardRef.current}
           onDone={dismissToast}
         />
+      )}
+      {heldSend !== null && (
+        <div className={clsx(css.notice, css.largePaste, css.heldSend)} role="status" data-held-send="">
+          <span>{t('input.send.held', { progress: heldProgressText(gateState) })}</span>
+          <button type="button" className={css.largePasteAction} onMouseDown={keepFocus} onClick={cancelHeldSend}>
+            {t('input.send.heldCancel')}
+          </button>
+        </div>
       )}
       {notice?.level === 'info' && (
         <div className={css.notice} role="status">
@@ -791,22 +901,23 @@ export const InputBar = memo(function InputBar({
               <ContextMeter
                 useProjection={useProjection}
                 t={t}
-                detail={input === undefined || sessionId === undefined ? null : renderSlot('conversation.composer.context', {})}
+                {...(input === undefined || sessionId === undefined ? {} : { renderDetail: () => renderSlot('conversation.composer.context', {}) })}
               />
             )}
             <div className={css.send}>
-            {interruptible && !cancelDenied && (
+            {interruptible && !primaryStops && !cancelDenied && (
               <Tooltip label={t('input.stop')} shortcutKeys={stopKeys} side="top" delayMs={500} disabled={stopAction === undefined} portal>
                 <button
                   type="button"
                   className={css.primary}
                   aria-label={t('input.stop')}
+                  data-stop=""
                   disabled={stopAction === undefined}
                   onMouseDown={keepFocus}
                   onClick={stopAction}
                 >
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                    <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden data-stop-glyph="">
+                    <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" />
                   </svg>
                 </button>
               </Tooltip>
@@ -829,6 +940,8 @@ export const InputBar = memo(function InputBar({
                       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
                       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                     </svg>
+                  ) : sendMode === 'held' ? (
+                    <HeldGlyph fraction={gateState.kind === 'uploading' ? gateState.fraction : undefined} />
                   ) : sendMode === 'continue' ? (
                     <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
                   ) : <SendGlyph key={sendMode} mode={sendMode} />}
@@ -854,12 +967,17 @@ export const InputBar = memo(function InputBar({
         {variant === 'composer' ? <span className={css.meterSpacer} aria-hidden /> : null}
         {variant === 'composer' ? (
           <button
+            ref={meterMoreRef}
             type="button"
             className={css.meterMore}
             aria-expanded={metaExpanded}
             aria-label={metaExpanded ? t('runRow.lessDetails') : t('runRow.moreDetails')}
             data-meter-more=""
-            onClick={() => { setMetaExpanded(open => !open) }}
+            onClick={() => {
+              // A tap does not focus a button in WebKit, so any fold from the toggle counts, not only a focused one.
+              refocusAfterFold.current = metaExpanded
+              setMetaExpanded(open => !open)
+            }}
           >
             ⋯
           </button>

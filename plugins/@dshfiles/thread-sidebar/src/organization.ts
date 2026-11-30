@@ -8,7 +8,7 @@ import type { ThreadMutes } from './thread-mute.js'
 import { DEFAULT_THREAD_NOTIFICATION_CATEGORIES, type ThreadNotificationCategories, type ThreadNotificationPlacement } from './thread-notifications.js'
 import { DEFAULT_THREAD_VIEW_SETTINGS, type ThreadViewSettings } from './thread-view-preferences.js'
 import type { ThreadBoardViewSettings } from './thread-board-view.js'
-import { type ThreadDirectories, WorkspacePaths } from './workspace-paths.js'
+import { type ThreadDirectories, WorkspaceAttribution, WorkspacePaths } from '@dshfiles/vcs-provider-port/workspace-attribution'
 import { SchemaHelpers } from './schema-helpers.js'
 
 /** Render order: settled sits right before archived, since both are storage rather than places to work. */
@@ -81,6 +81,8 @@ export interface SidebarPreferences {
   idleMinutes: number
   /** Settle a finished subagent thread after this many idle hours and stop its jobs; 0 leaves subagents to the idle rule. */
   subagentSettleHours: number
+  /** Lift a thread's settled or archived status before one of its reminders is due, so the reminder always runs. */
+  remindersWakeEnabled: boolean
   scanIntervalMinutes: number
   excludedWorkspaceIds: string[]
   excludedSessionIds: string[]
@@ -120,6 +122,11 @@ export interface SidebarPreferences {
   /** On a phone, a swipe in from the right edge inside a thread opens the thread panel sheet. Off by default: Android's back gesture shares that edge. */
   phoneEdgeSwipePanels: boolean
   /**
+   * Phone navigation: `stack` (a bottom tab bar, the list full screen, a thread pushed over it with Back) or `drawer`
+   * (the thread stays on screen, the Threads list slides in from the left over it). Stack by default: the earlier model.
+   */
+  phoneNavigation: 'stack' | 'drawer'
+  /**
    * The foot row under the list (b:4v6p). Fixed layout hides it by default: its Settings, page links and More are the
    * rail's and ⌘K's, Restart and Copy URL are ⌘K commands, and a pending restart or page reload still shows it.
    */
@@ -129,6 +136,10 @@ export interface SidebarPreferences {
    * on the rail, and under More › DSH on a phone (b:kgcc). Off: they go back to the row under the list.
    */
   showRailActions: boolean
+  /** Restart DSH among the rail's DSH actions; off leaves it to the status strip's restart item. */
+  showRailRestart: boolean
+  /** The Developer group at the end of Settings (pages for plugin authors); off hides it, the palette still opens them. */
+  showDeveloperPages: boolean
   headerRegionHeight: number | null
   headerOrder: string[]
   hiddenHeaderIds: string[]
@@ -168,6 +179,8 @@ export interface SidebarPreferences {
   notificationCategories: ThreadNotificationCategories
   notificationPlacement: ThreadNotificationPlacement
   notificationDurationSeconds: number
+  /** Minutes after which a notification about a thread still waiting for the user plays again; 0 never repeats it. */
+  notificationReminderMinutes: number
   applyActionsToChildThreads: boolean
   /** Continue the threads a stopped Host cut off once it starts again. */
   resumeAfterRestart: boolean
@@ -183,6 +196,8 @@ export interface SidebarPreferences {
   subscriptionNoticeLevel: SubscriptionNoticeLevel
   /** How a running subscriber hears a notice: steered into its live turn, or queued behind it. */
   subscriptionDelivery: SubscriptionDeliveryMode
+  /** Whether `notify_user` is limited per thread and in total; the Host reads it, the sidebar only shows it. */
+  notifyUserRateLimit: boolean
   /** Child threads listed under a parent before the "N more…" line. */
   maxChildren: number
   finishedSubagents: FinishedSubagentsMode
@@ -209,6 +224,7 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   settledArchiveDelay: 'disabled',
   idleMinutes: 120,
   subagentSettleHours: 24,
+  remindersWakeEnabled: true,
   scanIntervalMinutes: 10,
   excludedWorkspaceIds: [],
   excludedSessionIds: [],
@@ -230,8 +246,12 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   headerMode: 'compact',
   hideBrandLogo: false,
   phoneEdgeSwipePanels: false,
+  phoneNavigation: 'stack',
   showFooter: false,
   showRailActions: true,
+  // One restart control (DESIGN.md): the status strip's item. The rail button is for someone who asks for it.
+  showRailRestart: false,
+  showDeveloperPages: true,
   headerRegionHeight: null,
   headerOrder: [],
   hiddenHeaderIds: [],
@@ -248,8 +268,9 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   paletteRecentLimit: 20,
   threadRowDensity: 'compact',
   threadRowProject: true,
-  // Colour is a signal (visual refresh T1.3): project names are muted text unless the user turns colour on.
-  threadRowProjectColor: false,
+  // Colour tells projects apart (DESIGN.md › Colour roles, identity): each project name wears its own colour. A stored
+  // `false` still wins, so anyone who turned it off keeps plain names.
+  threadRowProjectColor: true,
   projectColorPalette: 'balanced',
   threadRowTitle: true,
   // The local Host name repeats on every row; it is opt-in (T1.3), the second line reads project · branch.
@@ -258,7 +279,10 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   threadRowTime: true,
   threadRowStatusDot: true,
   arrowKeysSwitchThread: true,
-  hiddenRowActions: [],
+  // One verb beside the row menu (DESIGN.md: a row carries one inline verb): Done, plus the recovery pair on a row that
+  // needs a resume and Restore on an archived one. The rest stay in the row menu and on their keys; Customize sidebar
+  // shows any of them again.
+  hiddenRowActions: ['aside', 'pin', 'park', 'mute', 'archive'],
   rowActionOrder: [...DEFAULT_THREAD_ROW_ACTION_ORDER],
   approvalNeededDisplay: 'group',
   inputNeededDisplay: 'group',
@@ -270,6 +294,7 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   notificationCategories: DEFAULT_THREAD_NOTIFICATION_CATEGORIES,
   notificationPlacement: 'bottom-center',
   notificationDurationSeconds: 5,
+  notificationReminderMinutes: 0,
   applyActionsToChildThreads: true,
   resumeAfterRestart: false,
   resumeAfterRestartMaxThreads: 5,
@@ -278,6 +303,7 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   autoRestartQuietSeconds: 60,
   subscriptionNoticeLevel: 'all',
   subscriptionDelivery: 'steer',
+  notifyUserRateLimit: true,
   maxChildren: 3,
   finishedSubagents: 'collapse',
   subagentRunCards: true,
@@ -382,58 +408,8 @@ const sessionLineage = (session: Pick<SessionSummary, 'id' | 'parentId'>, byId: 
   }
 }
 
-/** The workspace fields session attribution reads; the Host registry and the client stream both carry them. */
-export type AttributedWorkspace = Pick<WorkspaceView, 'workspaceId' | 'path' | 'sessionIds'>
-
-interface PathIndex<Workspace extends AttributedWorkspace> {
-  readonly byPath: ReadonlyMap<string, Workspace>
-  readonly threadDirectories: ThreadDirectories | undefined
-}
-
-const projectOfThreadWorkspace = <Workspace extends AttributedWorkspace>(workspace: Workspace, index: PathIndex<Workspace>): Workspace | undefined => {
-  const projectPath = WorkspacePaths.projectPathOf({ path: workspace.path, threadDirectories: index.threadDirectories })
-  return projectPath === workspace.path ? undefined : index.byPath.get(projectPath)
-}
-
-/**
- * The owning project of a filesystem path. A registered thread workspace resolves to the repository it builds in; a
- * path under a `<repository>-threads` directory resolves even without a registration, which is all a session keeps
- * after its thread workspace is forgotten.
- */
-const projectIdForPath = (path: string, index: PathIndex<AttributedWorkspace>): string | undefined => {
-  const registered = index.byPath.get(path)
-  if (registered !== undefined) return (projectOfThreadWorkspace(registered, index) ?? registered).workspaceId
-  const projectPath = WorkspacePaths.projectPathOf({ path, threadDirectories: index.threadDirectories })
-  if (projectPath === path) return undefined
-  const owner = index.byPath.get(projectPath)
-  return owner === undefined ? undefined : (projectOfThreadWorkspace(owner, index) ?? owner).workspaceId
-}
-
-/**
- * Thread workspaces are attributed to their owning project workspace; unaccounted sessions fall back to their recorded
- * cwd. `threadDirectories` carries the VCS providers' custom thread folders; without it the default layout applies.
- */
-const workspaceForSessions = (input: {
-  readonly workspaces: readonly AttributedWorkspace[]
-  readonly sessions: readonly { readonly id: string; readonly cwd?: string | undefined }[]
-  readonly threadDirectories?: ThreadDirectories | undefined
-}): Map<string, string> => {
-  const index: PathIndex<AttributedWorkspace> = {
-    byPath: new Map(input.workspaces.map(workspace => [workspace.path, workspace])),
-    threadDirectories: input.threadDirectories,
-  }
-  const map = new Map<string, string>()
-  for (const workspace of input.workspaces) {
-    const owner = projectOfThreadWorkspace(workspace, index) ?? workspace
-    for (const sessionId of workspace.sessionIds) map.set(sessionId, owner.workspaceId)
-  }
-  for (const session of input.sessions) {
-    if (map.has(session.id) || session.cwd === undefined) continue
-    const projectId = projectIdForPath(session.cwd, index)
-    if (projectId !== undefined) map.set(session.id, projectId)
-  }
-  return map
-}
+/** Session → project attribution lives in `@dshfiles/vcs-provider-port/workspace-attribution`, shared with agents. */
+const workspaceForSessions = WorkspaceAttribution.workspaceForSessions
 
 /**
  * The workspace each Session is accounted to, without attributing a thread workspace to its project. A deep link has
@@ -774,13 +750,13 @@ const sectionDropPlan = (section: SidebarSection): SectionDropPlan => {
 
 /**
  * The part of a section drop a remote row can honour. Parked, settled and the idle override are this sidebar's own
- * sets, keyed by Session id; pin, unpin and archive are Host verbs on the runtime that owns the Session, so a
- * remote row never unpins and never enters Pinned or Archived.
+ * sets, keyed by Session id; archive and unarchive run on the runtime owning the Session through multi-host; pin stays
+ * a Host verb this sidebar only mirrors, so a remote row never enters Pinned and never unpins.
  * @returns the plan to apply, or null for a section a mirrored Session cannot move into.
  */
 const remoteSectionDropPlan = (section: SidebarSection): SectionDropPlan | null => {
   const plan = sectionDropPlan(section)
-  return plan.archive || plan.pin ? null : { ...plan, unarchive: false, unpin: false }
+  return plan.pin ? null : { ...plan, unpin: false }
 }
 
 /** The sections a remote row offers, in render order. */

@@ -5,7 +5,8 @@
     {
       "id": "agent-client-tools",
       "title": "Agents act in your DSH window",
-      "summary": "client_tools_list shows the open DSH browser windows and the client tools other plugins declare in them; client_tool_call runs one (open a file at a line in the editor, a panel, Settings, a tab, a palette command), or a chain of up to 20 with steps in one round trip stopping at the first failure, in the window showing the Agent's thread or the one it names, and returns the results. A PTC-mode (Code Mode) agent calls both from a run_code program. The window shows one notice per call for the changes it made.",
+      "summary": "Agents open files, panels, Settings, tabs and palette commands in your DSH browser window.",
+      "details": "client_tools_list shows the open DSH browser windows and the client tools other plugins declare in them; client_tool_call runs one (open a file at a line in the editor, a panel, Settings, a tab, a palette command), or a chain of up to 20 with steps in one round trip stopping at the first failure, in the window showing the Agent's thread or the one it names, and returns the results. A PTC-mode (Code Mode) agent calls both from a run_code program. The window shows one notice per call for the changes it made.",
       "reach": [
         "seed jev-setup-chat-thread",
         "fill textbox \"Message or run a task*\" \"[[call client_tool_call {\\\"tool\\\":\\\"settings_open\\\",\\\"input\\\":{\\\"section\\\":\\\"General\\\"}}]]\"",
@@ -168,7 +169,8 @@
     {
       "id": "window-presence",
       "title": "Window presence",
-      "summary": "Each DSH browser window (one id per tab, kept across a reload) announces its focus, the thread it shows and its client tools, re-announces after a Host restart and every 30 s, and leaves when the page closes; the Host forgets a silent window after 90 s.",
+      "summary": "Each open DSH window tells DSH its focus, its thread and its client tools, so agents can reach it.",
+      "details": "Each DSH browser window (one id per tab, kept across a reload) announces its focus, the thread it shows and its client tools, re-announces after a Host restart and every 30 s, and leaves when the page closes; the Host forgets a silent window after 90 s.",
       "surfaces": ["client", "host", "api"],
       "surface": "infrastructure",
       "destination": "none",

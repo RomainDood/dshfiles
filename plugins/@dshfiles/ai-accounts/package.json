@@ -2,7 +2,7 @@
   "name": "@dshfiles/ai-accounts",
   "version": "0.1.0",
   "private": true,
-  "description": "Per-account Codex, Claude, OpenCode Go and Command Code provider instances, plus Cursor quota, for DeepSeek Harness, in the spirit of T3 Code.",
+  "description": "Per-account Codex, Claude, Antigravity, Mistral Vibe CLI, OpenCode Go and Command Code provider instances, plus Cursor quota, for DeepSeek Harness, in the spirit of T3 Code.",
   "files": [
     "dist",
     "cordis.patch.yml",
@@ -47,6 +47,10 @@
     "./usage-overview-model": {
       "types": "./src/usage-overview-model.ts",
       "default": "./dist/usage-overview-model.js"
+    },
+    "./account-color": {
+      "types": "./src/account-color.tsx",
+      "default": "./dist/account-color.js"
     },
     "./codex-credential": {
       "types": "./src/codex-credential.ts",

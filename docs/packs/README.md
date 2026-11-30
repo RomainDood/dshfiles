@@ -4,13 +4,13 @@
 
 A pack is a named set of owned plugins adopted together; a plugin may sit in several. Getting started (**Knowledge › Getting started**) shows the same packs with each plugin's live state, `onboarding_pack_apply` enables or disables one, and `dshx init` composes a new profile from them. Core is always on.
 
-1. [Core](core.md) (`core`, 25 plugins) — The thread list, tabs, chat, composer, session control, Settings, AI accounts and Getting started every other pack builds on.
+1. [Core](core.md) (`core`, 24 plugins) — The thread list, tabs, chat, composer, session control, Settings, AI accounts and Getting started every other pack builds on.
 2. [Composer & transcript](transcript.md) (`transcript`, 11 plugins) — Richer prompts and replies: @ references, model and effort, plan cards, diagrams, HTML and test cards, tool timing, turn summaries and a side chat.
 3. [Versioning workflow](versioning.md) (`versioning`, 5 plugins) — A workspace per thread, landing finished work, the revision graph, changed-file review, project checks and undo per turn. Works with jj and git.
 4. [GitHub & review](github.md) (`github`, 3 plugins) — Open and watch pull requests, review a workspace before landing, and run project automations from GitHub events.
 5. [Backlog & planning](planning.md) (`planning`, 6 plugins) — A backlog that starts threads (with Jira and Notion), goals agents keep working on, schedules and a reorderable queue.
 6. [Accounts & cost](accounts.md) (`accounts`, 5 plugins) — Several AI accounts with failover, secret aliases, usage and quota, context compaction, and deferred tools to keep prompts small.
-7. [Agents & orchestration](agents.md) (`agents`, 9 plugins) — Persistent agents that message each other, questions that wait for you, background jobs, threads on other hosts, and the tools, skills and MCP servers agents use.
+7. [Agents & orchestration](agents.md) (`agents`, 13 plugins) — Persistent agents that message each other and wake on events, questions that wait for you, background jobs, threads on other hosts, agents that act in your window, the tools, skills and MCP servers agents use, and the browser they drive.
 8. [Editor, boards & sharing](files.md) (`files`, 5 plugins) — A file editor, whiteboards per project, and threads you can share by link, move to another machine or clean up.
 9. [Observe & perf](observe.md) (`observe`, 5 plugins) — Traces of every turn and tool call, an activity log, a browser preview of dev servers, process memory, and hot reload that waits for idle.
 10. [Knowledge](knowledge.md) (`knowledge`, 8 plugins) — Memory across threads, reference repositories, search over past threads, prompts and other agents' logs, readable web pages, and fast file search.
@@ -21,3 +21,4 @@ A pack is a named set of owned plugins adopted together; a plugin may sit in sev
 Every UI plugin joins a pack or this list; `features:check` fails one in neither.
 
 1. [`@dshfiles/loopback-access`](../../plugins/@dshfiles/loopback-access/README.md) — Network plumbing: its one setting only matters once the Web server binds a LAN address, which no pack does.
+2. [`@dshfiles/sidebar-right`](../../plugins/@dshfiles/sidebar-right/README.md) — The native side panel every composition loads in place of the stock one; users never choose it, only the pages other plugins add to it.

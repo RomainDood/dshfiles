@@ -45,6 +45,14 @@
     "./repository-change": {
       "types": "./src/repository-change.ts",
       "default": "./dist/repository-change.js"
+    },
+    "./workspace-menu-sections": {
+      "types": "./src/workspace-menu-sections.ts",
+      "default": "./dist/workspace-menu-sections.js"
+    },
+    "./thread-header-land": {
+      "types": "./src/thread-header-land.ts",
+      "default": "./dist/thread-header-land.js"
     }
   },
   "scripts": {
@@ -85,6 +93,7 @@
     "@deepseek-ai/dsh-client-ui-conversation": "catalog:",
     "@deepseek-ai/dsh-client-ui-layout": "catalog:",
     "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-client-ui-session": "catalog:",
     "@deepseek-ai/dsh-client-ui-settings": "catalog:",
     "@deepseek-ai/dsh-client-ui-sidebar": "catalog:",
     "@deepseek-ai/dsh-client-ui-sidebar-right": "catalog:",
@@ -129,6 +138,7 @@
     "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-client-ui-layout": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-client-ui-session": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-client-ui-settings": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-client-ui-sidebar-right": ">=0.2.2-rc.2 <0.3.0-0",
@@ -161,6 +171,7 @@
         "@deepseek-ai/dsh-client-ui-slots",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-workspace-controller",

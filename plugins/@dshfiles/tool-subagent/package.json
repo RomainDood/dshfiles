@@ -16,6 +16,10 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
+    "./agent-resolver": {
+      "types": "./src/agent-resolver.ts",
+      "default": "./dist/agent-resolver.js"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -27,6 +31,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
+    "effect": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -34,18 +39,23 @@
     "@deepseek-ai/cordis-plugin-loader": "catalog:",
     "@deepseek-ai/dsh": "0.2.2-rc.2",
     "@deepseek-ai/dsh-agent": "catalog:",
+    "@deepseek-ai/dsh-agent-loop": "catalog:",
     "@deepseek-ai/dsh-agent-preset-registry": "0.2.2-rc.2",
     "@deepseek-ai/dsh-fs-local": "0.2.2-rc.2",
     "@deepseek-ai/dsh-llm": "catalog:",
     "@deepseek-ai/dsh-scope": "0.2.2-rc.2",
     "@deepseek-ai/dsh-session": "catalog:",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "0.2.2-rc.2",
     "@deepseek-ai/dsh-session-projection": "catalog:",
     "@deepseek-ai/dsh-subagent": "catalog:",
+    "@deepseek-ai/dsh-subagent-spawn-in-process": "0.2.2-rc.2",
     "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.2",
     "@deepseek-ai/dsh-tool-subagent": "0.2.2-rc.2",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.2",
     "@deepseek-ai/dsh-working-directory": "0.2.2-rc.2",
     "@dshfiles/dshx": "workspace:*",
+    "@dshfiles/session-controller": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
@@ -62,7 +72,8 @@
     "@deepseek-ai/dsh-subagent": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-system-prompt": ">=0.2.2-rc.2 <0.3.0-0",
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.3.0-0",
-    "@deepseek-ai/schemastery": ">=3.19.0 <4.0.0"
+    "@deepseek-ai/schemastery": ">=3.19.0 <4.0.0",
+    "@dshfiles/session-controller": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-agent-preset-registry": {

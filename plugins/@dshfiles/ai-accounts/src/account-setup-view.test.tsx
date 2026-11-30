@@ -63,12 +63,12 @@ const deferred = <Value,>() => {
   }
 }
 
-const syntheticLoginHints: Partial<Record<AccountKind, string>> = {
-  claude: 'CLAUDE_CONFIG_DIR="/synthetic/claude/shared" claude auth login',
-  codex: 'CODEX_HOME="/synthetic/codex/auth" codex login',
-  commandcode: 'cmd login',
-  cursor: 'cursor-agent login',
-}
+const syntheticLoginHints = new Map<AccountKind, string>([
+  ['claude', 'CLAUDE_CONFIG_DIR="/synthetic/claude/shared" claude auth login'],
+  ['codex', 'CODEX_HOME="/synthetic/codex/auth" codex login'],
+  ['commandcode', 'cmd login'],
+  ['cursor', 'cursor-agent login'],
+])
 const profile = (kind: AccountKind = 'claude') =>
   Schema.decodeUnknownSync(accountProfileSchema)({
     ...AccountDraftModel.newAccountDraft({ kind, existing: [] }),
@@ -83,7 +83,7 @@ const profile = (kind: AccountKind = 'claude') =>
     plan: null,
     state: 'unconfigured',
     // Synthetic Host metadata, not a client-generated command or a real auth-file read.
-    loginHint: syntheticLoginHints[kind] ?? '',
+    loginHint: syntheticLoginHints.get(kind) ?? '',
     detail: null,
   })
 const pending = (operationId: string, kind: AccountKind = 'claude'): AccountConnectionSnapshot => ({
@@ -431,6 +431,12 @@ describe('actual account setup view with operation-owned QueryClient data', () =
     expect(field('API key or setup token value').type).toBe('password')
   })
 
+  it('warns that driving agy from another client is use-at-your-own-risk', async () => {
+    await mount()
+    await click('Antigravity account')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Use at your own risk')
+  })
+
   it('returns OpenCode Go from an existing credential to manual key entry', async () => {
     await mount()
     await click('OpenCode Go account')
@@ -634,7 +640,7 @@ describe('actual account setup view with operation-owned QueryClient data', () =
     await click('Use default Claude Code login')
     expect(field('CLAUDE_CONFIG_DIR').value).toBe('~/.claude')
     await click('API key')
-    expect(document.body.textContent).toContain('Credential management is unavailable')
+    expect(document.body.textContent).toContain('This DSH cannot store credentials')
     expect(button('Claude account').disabled).toBe(false)
     await click('Claude account')
     expect(document.querySelector('#ai-account-api-key-value')).toBeNull()
@@ -647,7 +653,7 @@ describe('actual account setup view with operation-owned QueryClient data', () =
   it('keeps CLI and reference choices available from keyed setup without a credential writer', async () => {
     const view = await mount({}, savedFile, { credentialSetup: undefined })
     await click('Command Code account')
-    expect(document.body.textContent).toContain('Credential management is unavailable')
+    expect(document.body.textContent).toContain('This DSH cannot store credentials')
     await click('CLI login')
     expect(document.querySelector('pre code')?.textContent).toBe('cmd login')
     await expand('More options')
@@ -885,7 +891,7 @@ describe('actual account setup view with operation-owned QueryClient data', () =
       const request = view.controller.getSnapshot()
       if (request === null) throw new Error('Missing synthetic reconnect request')
       await click('Verify subscription and reconnect')
-      expect(document.body.textContent).toContain('The connection result could not be read. Sign-in may already be saved; close setup and check your accounts.')
+      expect(document.body.textContent).toContain('The connection result could not be read. Sign-in may already be saved. Close setup and check your accounts.')
       expect(document.body.textContent).not.toContain('could not be verified')
       expect([...document.querySelectorAll('button')].some(item => item.textContent === 'Verify subscription and reconnect')).toBe(false)
       expect(document.querySelector('[aria-label="Sign-in method"]')).toBeNull()

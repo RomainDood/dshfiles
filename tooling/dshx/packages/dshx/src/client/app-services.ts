@@ -18,6 +18,17 @@ export interface ConfirmInput {
   readonly danger?: boolean
 }
 
+/** A confirm with a second, non-cancelling way out: `confirm`, `alternative`, or cancel. */
+export interface DecideInput {
+  readonly title: string
+  readonly description?: string
+  readonly confirm: string
+  readonly alternative: string
+  readonly cancel?: string
+}
+
+export type DecideAnswer = 'confirm' | 'alternative'
+
 export interface AlertInput {
   readonly title: string
   readonly description?: string
@@ -48,6 +59,8 @@ export interface SelectInput<Value extends string> {
 /** Ask the user in the app's own dialogs. Cancelling resolves false or undefined. */
 export interface DialogsService {
   confirm(input: ConfirmInput): Promise<boolean>
+  /** Resolves undefined when the user cancels, presses Escape or clicks outside. */
+  decide(input: DecideInput): Promise<DecideAnswer | undefined>
   alert(input: AlertInput): Promise<void>
   /** Never resolves an empty string: submitting an empty field does nothing. */
   prompt(input: PromptInput): Promise<string | undefined>
@@ -150,7 +163,22 @@ export type ComposerAttachment =
       readonly text: string
       /** Opaque locator of the quoted message, handed back when the user asks to see it. */
       readonly source?: string
+      /** The comment written with the annotation in one step; empty or absent adds none. */
+      readonly comment?: string
     }
+
+/** One annotation on the composer's review layer: a quoted passage and the comment written on it. */
+export interface ComposerAnnotation {
+  /** Opaque identity; draft annotations and sent history have separate id spaces. */
+  readonly id: string
+  readonly text: string
+  /** The user's comment; empty until one is written. */
+  readonly comment: string
+  /** Opaque locator of the quoted passage, handed back when the user asks to see it; empty when unknown. */
+  readonly source: string
+  /** Whether the message carrying it was sent; sent history persists across reloads. */
+  readonly sent: boolean
+}
 
 export interface ComposerModelSelection {
   readonly provider: string
@@ -172,6 +200,12 @@ export interface ComposerService {
   /** Insert at the caret, or at the end when the composer never had focus. */
   insert(input: ComposerTarget & { readonly text: string }): boolean
   attach(input: ComposerTarget & { readonly attachment: ComposerAttachment }): boolean
+  /** The target composer's annotations: sent history first, then the draft's, in the order they were added. */
+  annotations(target?: ComposerTarget): Subscribable<readonly ComposerAnnotation[]>
+  /** Write, or clear with an empty string, the comment on one annotation, draft or sent. */
+  setAnnotationComment(input: ComposerTarget & { readonly id: string; readonly comment: string }): boolean
+  /** Remove one annotation, draft or sent. */
+  removeAnnotation(input: ComposerTarget & { readonly id: string }): boolean
   /** Choose the model and variant the next message uses. */
   setModel(input: ComposerTarget & { readonly selection: ComposerModelSelection }): Promise<boolean>
   focus(target?: ComposerTarget): boolean
@@ -221,6 +255,11 @@ export const Command = BrowserBroker.defineRegistry<CommandItem>('dshx.command')
 /** Plain browser dialogs, used only while no plugin provides `Dialogs`. */
 const browserDialogs: DialogsService = {
   confirm: async input => window.confirm(input.description === undefined ? input.title : `${input.title}\n\n${input.description}`),
+  decide: async input => {
+    const body = input.description === undefined ? input.title : `${input.title}\n\n${input.description}`
+    if (window.confirm(`${body}\n\nOK: ${input.confirm}`)) return 'confirm'
+    return window.confirm(`${body}\n\nOK: ${input.alternative}`) ? 'alternative' : undefined
+  },
   alert: async input => window.alert(input.description === undefined ? input.title : `${input.title}\n\n${input.description}`),
   prompt: async input => {
     const answer = window.prompt(input.title, input.initial ?? '')
@@ -248,6 +287,11 @@ const activeOr = <T>(source: Subscribable<Live<T>>, fallback: T): T => {
 
 const dialogs: DialogsService = {
   confirm: input => activeOr(BrowserBroker.live(Dialogs), browserDialogs).confirm(input),
+  decide: input => {
+    const provider = activeOr(BrowserBroker.live(Dialogs), browserDialogs)
+    // A provider bundle built before `decide` existed lacks the method; it keeps the plain browser fallback.
+    return typeof provider.decide === 'function' ? provider.decide(input) : browserDialogs.decide(input)
+  },
   alert: input => activeOr(BrowserBroker.live(Dialogs), browserDialogs).alert(input),
   prompt: input => activeOr(BrowserBroker.live(Dialogs), browserDialogs).prompt(input),
   select: input => activeOr(BrowserBroker.live(Dialogs), browserDialogs).select(input),

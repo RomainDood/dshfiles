@@ -28,7 +28,7 @@ export interface ProvisionPlanStep {
   readonly commands: string[]
 }
 
-const titles: Record<ProvisionStepId, string> = {
+const titles = {
   node: 'Official Node build',
   checkout: 'dshfiles checkout',
   install: 'Workspace dependencies',
@@ -36,8 +36,14 @@ const titles: Record<ProvisionStepId, string> = {
   cli: 'DSH CLI',
   profile: 'web profile',
   runtime: 'headless runtime',
-}
+} satisfies Record<ProvisionStepId, string>
 
+/** The pnpm setting whose default (a shared global virtual store) leaves a global `dsh` unable to resolve its deps. */
+export const globalVirtualStoreSetting = 'enableGlobalVirtualStore'
+
+/** How a host repairs an install that already landed in the shared store, printed when the CLI step fails. */
+export const cliInstallRecovery = ({ dshVersion }: { readonly dshVersion: string }): string =>
+  `install the CLI with a local virtual store: pnpm add -g --config.${globalVirtualStoreSetting}=false @deepseek-ai/dsh@${dshVersion} (or pnpm config set ${globalVirtualStoreSetting} false, then reinstall). In pnpm 12's shared global virtual store the installed dsh cannot resolve its own dependencies and fails at startup with "typert-loader … Cannot find package 'zod'"`
 const directoryOf = (path: string | undefined): string | undefined => (path === undefined ? undefined : posix.dirname(path))
 
 const shellPath = ({ facts, nodePath }: { readonly facts: RemoteFacts; readonly nodePath: string | undefined }): string => {
@@ -213,7 +219,13 @@ const planCli = ({
       logged({
         remoteHome: options.remoteHome,
         id: 'cli',
-        command: withEnvironment({ facts, nodePath, command: `pnpm add -g ${shellQuote(`@deepseek-ai/dsh@${options.dshVersion}`)}` }),
+        // pnpm 12 keeps a global install in a shared virtual store by default, where the installed dsh cannot resolve
+        // its own dependencies and fails at startup (`typert-loader … Cannot find package 'zod'`): a local one instead.
+        command: withEnvironment({
+          facts,
+          nodePath,
+          command: `pnpm add -g --config.${globalVirtualStoreSetting}=false ${shellQuote(`@deepseek-ai/dsh@${options.dshVersion}`)}`,
+        }),
       }),
     ],
   })
@@ -312,6 +324,8 @@ export interface ProvisionStepRun {
   readonly detail: string
   readonly stdout: string
   readonly stderr: string
+  /** What a person can do after this failure; absent when the detail alone is actionable. */
+  readonly hint?: string
 }
 
 export interface ProvisionRun {
@@ -319,7 +333,7 @@ export interface ProvisionRun {
   readonly remaining: ProvisionStepId[]
 }
 
-const stepTimeouts: Record<ProvisionStepId, number> = {
+const stepTimeouts = {
   node: 300_000,
   checkout: 300_000,
   install: 600_000,
@@ -327,7 +341,7 @@ const stepTimeouts: Record<ProvisionStepId, number> = {
   cli: 300_000,
   profile: 300_000,
   runtime: 180_000,
-}
+} satisfies Record<ProvisionStepId, number>
 
 const failureDetail = ({ id, result }: { readonly id: ProvisionStepId; readonly result: RemoteExecResult }): string => {
   if (result.timedOut) return `${id} timed out`
@@ -335,7 +349,19 @@ const failureDetail = ({ id, result }: { readonly id: ProvisionStepId; readonly 
   return `${id} exited ${result.code ?? 'unknown'}`
 }
 
-const runStep = Effect.fnUntraced(function* ({ sshTarget, step }: { readonly sshTarget: string; readonly step: ProvisionPlanStep }) {
+/** What a person can do after one step failed, when the step has a known recovery. */
+const recoveryOf = ({ id, options }: { readonly id: ProvisionStepId; readonly options: ProvisionOptions }): string | undefined =>
+  id === 'cli' ? cliInstallRecovery({ dshVersion: options.dshVersion }) : undefined
+
+const runStep = Effect.fnUntraced(function* ({
+  sshTarget,
+  step,
+  hint,
+}: {
+  readonly sshTarget: string
+  readonly step: ProvisionPlanStep
+  readonly hint: string | undefined
+}) {
   let stdout = ''
   let stderr = ''
   for (const command of step.commands) {
@@ -343,14 +369,8 @@ const runStep = Effect.fnUntraced(function* ({ sshTarget, step }: { readonly ssh
     stdout = `${stdout}${result.stdout}`.slice(-16_000)
     stderr = `${stderr}${result.stderr}`.slice(-8_000)
     if (!result.ok) {
-      return {
-        id: step.id,
-        ok: false,
-        state: 'failed',
-        detail: failureDetail({ id: step.id, result }),
-        stdout,
-        stderr,
-      } satisfies ProvisionStepRun
+      const failed: ProvisionStepRun = { id: step.id, ok: false, state: 'failed', detail: failureDetail({ id: step.id, result }), stdout, stderr }
+      return hint === undefined ? failed : { ...failed, hint }
     }
   }
   return { id: step.id, ok: true, state: 'ran', detail: step.reason, stdout, stderr } satisfies ProvisionStepRun
@@ -390,7 +410,7 @@ const runProvision = Effect.fn('remote provision run')(function* ({
       executed.push({ id: step.id, ok: false, state: 'blocked', detail: step.reason, stdout: '', stderr: '' })
       break
     }
-    const result = yield* runStep({ sshTarget, step })
+    const result = yield* runStep({ sshTarget, step, hint: recoveryOf({ id: step.id, options }) })
     executed.push(result)
     if (!result.ok) break
   }

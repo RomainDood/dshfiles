@@ -72,6 +72,15 @@ export const aiAccountsSettings = defineSettings({
     autoRetryQuotaDefault: Schema.boolean().default(true),
     /** Show a per-turn automatic-retry checkbox beside exhausted-limit errors. */
     showQuotaRetryChoice: Schema.boolean().default(true),
+    vibe: Schema.object({
+      acpApprovalPolicy: Schema.union([
+        Schema.const('session').description('Follow the calling thread: reads and full access run, other writes ask'),
+        Schema.const('ask').description('Ask the calling DSH thread before every Vibe builtin, reads included'),
+      ])
+        .default('session')
+        .description('Vibe builtin approvals'),
+      strictTools: Schema.boolean().default(false).description('Offer only DSH tools on Vibe ACP routes'),
+    }).description('Mistral Vibe ACP'),
     /** What each kind of failed model request on an account route does next. */
     failureRecovery: Schema.object({
       transport: kindPolicySetting(DEFAULT_RECOVERY_POLICY.transport, 'Connection resets, timeouts, 5xx and replay-buffer overflows.'),
@@ -93,7 +102,7 @@ export const aiAccountsSettings = defineSettings({
     /** Warn in the composer before a message re-sends a long idle thread's whole prompt past its provider's cache lifetime. */
     idleCacheWarning: Schema.boolean().default(false),
     /** Prompt tokens below which the idle-cache warning stays quiet. */
-    idleCacheMinTokens: Schema.natural().max(10_000_000).default(50_000),
+    idleCacheMinTokens: Schema.natural().extra('title', 'Idle cache minimum tokens').max(10_000_000).default(50_000),
     /** `provider/model` or `provider/*` → prompt-cache lifetime in minutes, e.g. 60 for a provider whose profile sets `cacheRetention: long`. */
     promptCacheMinutes: Schema.dict(Schema.natural().min(1).max(10_080)).default({}),
     /** `provider/model` or `provider/*` → pi-ai prompt-cache retention. Unset preserves the provider default. */
@@ -152,6 +161,7 @@ const liveSettingsSchema = EffectSchema.Struct({
   autoRetryQuotaDefault: EffectSchema.optional(EffectSchema.Unknown),
   showQuotaRetryChoice: EffectSchema.optional(EffectSchema.Unknown),
   promptCacheRetention: EffectSchema.optional(EffectSchema.Unknown),
+  vibe: EffectSchema.optional(EffectSchema.Unknown),
 })
 
 type LiveSettings = typeof liveSettingsSchema.Type
@@ -170,7 +180,28 @@ const liveFields = (live: AiAccountsSettingsValue): LiveSettings => {
   return result._tag === 'Success' ? result.success : {}
 }
 
+export interface VibeAcpSettings {
+  readonly acpApprovalPolicy: 'session' | 'ask'
+  readonly strictTools: boolean
+}
+
+export const DEFAULT_VIBE_ACP_SETTINGS: VibeAcpSettings = { acpApprovalPolicy: 'session', strictTools: false }
+
+const vibeSettingsSchema = EffectSchema.Struct({
+  acpApprovalPolicy: EffectSchema.optional(EffectSchema.Unknown),
+  strictTools: EffectSchema.optional(EffectSchema.Unknown),
+})
+
+const decodeVibeSettings = (value: unknown): VibeAcpSettings => {
+  const settings = decodeSetting(vibeSettingsSchema, value, {})
+  return {
+    acpApprovalPolicy: decodeSetting(EffectSchema.Literals(['session', 'ask']), settings.acpApprovalPolicy, DEFAULT_VIBE_ACP_SETTINGS.acpApprovalPolicy),
+    strictTools: decodeSetting(EffectSchema.Boolean, settings.strictTools, DEFAULT_VIBE_ACP_SETTINGS.strictTools),
+  }
+}
+
 export interface AccountSettingsSnapshot {
+  readonly vibe: VibeAcpSettings
   readonly pricing: PricingSettings
   /** Enable Codex Fast mode for supported routes unless a Session changes that route. */
   readonly fastModeDefault: boolean
@@ -189,6 +220,7 @@ export interface AccountSettingsSnapshot {
 const fromLive = (live: AiAccountsSettingsValue): AccountSettingsSnapshot => {
   const fields = liveFields(live)
   return {
+    vibe: decodeVibeSettings(fields.vibe),
     pricing: {
       costEstimates: decodeSetting(EffectSchema.Boolean, fields.costEstimates, true),
       pricingRefreshHours: decodeSetting(EffectSchema.Finite.check(EffectSchema.isGreaterThanOrEqualTo(1)), fields.pricingRefreshHours, 24),
@@ -213,4 +245,5 @@ const fromLive = (live: AiAccountsSettingsValue): AccountSettingsSnapshot => {
 
 export class AccountSettingsModel {
   static readonly fromLive = fromLive
+  static readonly vibe = decodeVibeSettings
 }

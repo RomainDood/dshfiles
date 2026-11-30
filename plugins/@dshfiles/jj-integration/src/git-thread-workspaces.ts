@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, FileSystem, Layer, Option, Path, type PlatformError } from 'effect'
-import { GitFailed, NotARepository, NotAThread, UnsafePath, WorkspaceFilesFailed, type ThreadWorkspaceError } from './errors.js'
+import { DestinationRejected, GitFailed, NotARepository, NotAThread, UnsafePath, WorkspaceFilesFailed, type ThreadWorkspaceError } from './errors.js'
 import { Git, redactGitStderr, type GitCommandFailed, type GitRunFailed } from '@dshfiles/git-cli'
 import { ProjectBookmarks } from './project-bookmarks.js'
 import { RemoteBaseModel, type RemoteBase } from './remote-base.js'
@@ -48,7 +48,7 @@ const workingTreeRevision: ThreadRevision = { changeId: WORKING_TREE_CHANGE_ID, 
 /** Field and record separators no commit subject can hold. */
 const FIELD = '\u001f'
 const RECORD = '\u001e'
-const REVISION_FORMAT = `--format=%H${FIELD}%s${RECORD}`
+const REVISION_FORMAT = `--format=%H${FIELD}%s${FIELD}%at${RECORD}`
 
 const threadBranch = (name: string): string => `dsh/${name}`
 const isObjectId = (value: string): boolean => OBJECT_ID.test(value)
@@ -58,8 +58,11 @@ const parseRevisions = (stdout: string): readonly ThreadRevision[] =>
     .split(RECORD)
     .map(record => record.replace(/^\n/u, ''))
     .flatMap(record => {
-      const [commitId = '', description = ''] = record.split(FIELD)
-      return isObjectId(commitId) ? [{ changeId: commitId, commitId, description: description.trim(), conflict: false }] : []
+      const [commitId = '', description = '', authoredAt = ''] = record.split(FIELD)
+      const seconds = Number(authoredAt)
+      if (!isObjectId(commitId)) return []
+      const revision: ThreadRevision = { changeId: commitId, commitId, description: description.trim(), conflict: false }
+      return [Number.isSafeInteger(seconds) ? { ...revision, at: seconds * 1_000 } : revision]
     })
 
 interface WorktreeRecord {
@@ -847,6 +850,17 @@ const make = Effect.gen(function* () {
     return { current: nearest.includes(preferred) ? preferred : (nearest[0] ?? null), names: [...new Set(listed)] }
   })
 
+  /** A git branch names one commit, so it is never conflicted. */
+  const bookmarkConflict = (input: { readonly repoRoot: string; readonly bookmark: string }) =>
+    Effect.succeed({ bookmark: input.bookmark, targets: [] as const })
+
+  const resolveBookmarkConflict = (input: { readonly repoRoot: string; readonly bookmark: string; readonly commitId: string }) =>
+    Effect.fail(
+      new DestinationRejected({
+        detail: `The branch "${input.bookmark}" is not conflicted: git branches name one commit, so it was left where it is. Retry creating the workspace.`,
+      }),
+    )
+
   /** Fetched remote branches as `remote/name`, the project's main branch first, for a thread to start from. */
   const remoteBookmarks = Effect.fn('git thread workspaces remote bookmarks')(function* (target: string) {
     const [listed, remotes, preferred] = yield* Effect.all(
@@ -967,6 +981,8 @@ const make = Effect.gen(function* () {
     untrackedEntries,
     removeUntrackedEntry,
     bookmarks,
+    bookmarkConflict,
+    resolveBookmarkConflict,
     remoteBookmarks,
     workingCopyCommitId,
     snapshotFiles,

@@ -1,11 +1,14 @@
 import { DshxPlugin } from '@dshfiles/dshx/effect'
-import { Clock, Context, Duration, Effect, Layer, Option, Queue, Ref, Semaphore, Stream } from 'effect'
+import { Clock, Context, Duration, Effect, Layer, Option, PubSub, Queue, Ref, Semaphore, Stream } from 'effect'
 import type { AutoSettleStatus, SettleRequestResult } from './auto-settle-api.js'
 import { AutoSettleScanModel, type ScannedSession } from './auto-settle-scan.js'
+import { FailedTurns } from './failed-turns.js'
 import { SidebarOrganization } from './organization.js'
 import { OutsideReload } from './outside-reload-promise.js'
 import type { RebasedThread } from './rebased-threads.js'
-import type { HostCallFailed, SidebarSettingsWriteFailed } from './sidebar-errors.js'
+import type { ScannedReminder } from './reminder-wake.js'
+import { HostCallFailed, type SidebarSettingsWriteFailed } from './sidebar-errors.js'
+import { RecoveryStore } from './restart-recovery.js'
 import { SidebarHost } from './sidebar-host-promise.js'
 import { SidebarSettings } from './sidebar-settings.js'
 
@@ -15,6 +18,10 @@ export interface AutoSettleSnapshot {
   readonly archivedSessionIds: ReadonlySet<string>
   readonly pinnedSessionIds: ReadonlySet<string>
   readonly settledSessionIds: ReadonlySet<string>
+  /** Active reminders per target Session: a thread holding one is never settled. */
+  readonly reminders: readonly ScannedReminder[]
+  /** Threads waiting for a resume after a restart or a crash: settling one would reject that resume. */
+  readonly interruptedSessionIds: ReadonlySet<string>
 }
 
 /** What a scan reads from the Host: the Sessions and their workspaces, and jj-integration's thread workspaces. */
@@ -33,8 +40,13 @@ export class AutoSettleSources extends Context.Service<
     Effect.gen(function* () {
       const host = yield* SidebarHost
       const settings = yield* SidebarSettings
+      const recoveries = yield* RecoveryStore
+      const failedTurns = yield* FailedTurns
       return AutoSettleSources.of({
         snapshot: Effect.gen(function* () {
+          const workingJobSessionIds = new Set(yield* host.workingJobSessionIds)
+          // Persistent: a turn that failed before a restart still holds its thread until a later turn succeeds.
+          const failed = new Set((yield* failedTurns.list).map(turn => turn.sessionId))
           const sessions = (yield* host.sessions).map(item => ({
             id: item.sessionId,
             running: item.running,
@@ -42,6 +54,9 @@ export class AutoSettleSources extends Context.Service<
             updatedAt: item.updatedAt,
             parentId: item.parentSessionId,
             pendingInteraction: item.pendingQuestions > 0,
+            workingJobs: workingJobSessionIds.has(item.sessionId),
+            activeGoal: item.activeGoal,
+            lastTurnFailed: failed.has(item.sessionId),
             cwd: item.cwd,
           }))
           return {
@@ -54,6 +69,12 @@ export class AutoSettleSources extends Context.Service<
             archivedSessionIds: new Set(yield* host.archivedSessionIds),
             pinnedSessionIds: new Set(yield* host.pinnedSessionIds),
             settledSessionIds: new Set(yield* settings.settledSessionIds),
+            reminders: yield* host.reminders,
+            interruptedSessionIds: new Set(
+              (yield* recoveries.list.pipe(Effect.mapError(cause => new HostCallFailed({ operation: 'read recoveries', cause })))).map(
+                entry => entry.sessionId,
+              ),
+            ),
           }
         }),
         rebasedThreads: host.rebasedThreads,
@@ -87,6 +108,8 @@ export class AutoSettle extends Context.Service<
   AutoSettle,
   {
     readonly status: Effect.Effect<AutoSettleStatus>
+    /** Every automatic settle, as it happens; a subscriber of the settled thread is told through it. */
+    readonly settled: Stream.Stream<SettleEntry>
     readonly scan: Effect.Effect<void>
     readonly setNextScanAt: (at: number | null) => Effect.Effect<void>
     readonly requestSettle: (request: {
@@ -103,18 +126,19 @@ export class AutoSettle extends Context.Service<
       const settings = yield* SidebarSettings
       const state = yield* Ref.make<ScanState>({ nextScanAt: null, lastScan: null, recent: [] })
       const scanning = yield* Semaphore.make(1)
+      const settledHub = yield* Effect.acquireRelease(PubSub.unbounded<SettleEntry>(), PubSub.shutdown)
 
       const remember = (entries: readonly SettleEntry[]) =>
-        Ref.update(state, current => ({ ...current, recent: [...entries, ...current.recent].slice(0, RECENT_LIMIT) }))
+        Ref.update(state, current => ({ ...current, recent: [...entries, ...current.recent].slice(0, RECENT_LIMIT) })).pipe(
+          Effect.andThen(PubSub.publishAll(settledHub, entries)),
+        )
 
       const recordScan = (lastScan: NonNullable<ScanState['lastScan']>) => Ref.update(state, current => ({ ...current, lastScan }))
 
       const decide = (policy: Effect.Success<typeof settings.policy>) =>
         Effect.gen(function* () {
-          const [snapshot, rebasedThreads] = yield* Effect.all(
-            [sources.snapshot, policy.rebasedThreadSettleDelay === 'disabled' ? Effect.succeedNone : sources.rebasedThreads],
-            { concurrency: 2 },
-          )
+          // Read even with rebased settling off: a workspace's unlanded revisions hold its thread against every trigger.
+          const [snapshot, rebasedThreads] = yield* Effect.all([sources.snapshot, sources.rebasedThreads], { concurrency: 2 })
           const now = yield* Clock.currentTimeMillis
           const result = AutoSettleScanModel.decide({ now, policy, rebasedThreads: Option.getOrUndefined(rebasedThreads), ...snapshot })
           yield* Effect.annotateCurrentSpan({
@@ -122,6 +146,7 @@ export class AutoSettle extends Context.Service<
             'thread_sidebar.settled.idle': result.idle.length,
             'thread_sidebar.settled.rebased': result.rebased.length,
             'thread_sidebar.settled.subagents': result.subagents.length,
+            'thread_sidebar.held': result.held.length,
           })
           const due = [...result.idle, ...result.rebased, ...result.subagents]
           if (due.length > 0) yield* settings.settle(due)
@@ -170,6 +195,7 @@ export class AutoSettle extends Context.Service<
           rebasedSettled: decision.success.rebased.length,
           subagentSettled: decision.success.subagents.length,
           jobsStopped: decision.success.jobsStopped,
+          held: decision.success.held.slice(0, RECENT_LIMIT),
         })
       })
 
@@ -187,16 +213,18 @@ export class AutoSettle extends Context.Service<
             recent: [...current.recent],
           }
         }),
+        settled: Stream.fromPubSub(settledHub),
         // One scan at a time: a timer firing during a settings-triggered scan waits instead of settling twice.
         scan: scanning.withPermits(1)(runScan),
         setNextScanAt: at => Ref.update(state, current => ({ ...current, nextScanAt: at })),
         requestSettle: Effect.fn('auto-settle request')(function* (request) {
           const policy = yield* settings.policy
           const snapshot = yield* sources.snapshot
+          const rebasedThreads = Option.getOrUndefined(yield* sources.rebasedThreads)
           const results: Array<SettleRequestResult['results'][number]> = []
           const due: string[] = []
           for (const sessionId of new Set(request.sessionIds)) {
-            const outcome = AutoSettleScanModel.requestOutcome({ sessionId, policy, ...snapshot })
+            const outcome = AutoSettleScanModel.requestOutcome({ sessionId, policy, rebasedThreads, ...snapshot })
             if (outcome === 'settle') {
               due.push(sessionId)
               results.push({ sessionId, outcome: 'settled' })

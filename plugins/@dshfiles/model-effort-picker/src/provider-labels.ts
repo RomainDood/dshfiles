@@ -9,4 +9,6 @@ export const PROVIDER_LABEL = {
   'github-copilot': 'GitHub Copilot',
   cursor: 'Cursor',
   mistral: 'Mistral',
+  antigravity: 'Antigravity',
+  vibe: 'Mistral Vibe',
 } satisfies Record<AccountKind, string>

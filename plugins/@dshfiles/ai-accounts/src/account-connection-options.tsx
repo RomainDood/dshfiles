@@ -1,8 +1,16 @@
 import { Button } from '@dshfiles/plugin-ui/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '@dshfiles/plugin-ui/components/ui/toggle-group'
 import { revalidateLogic, useAppForm } from '@dshfiles/plugin-ui/form'
 import * as Schema from 'effect/Schema'
 import { AccountConnectionMethodModel } from './account-connection-method.js'
-import { configureAccountConnectionInputSchema, type AccountConnectionMethod, type AccountProfile, type ConfigureAccountConnectionInput } from './api.js'
+import { AccountConnectionHomeCopy } from './account-connection-home-copy.js'
+import {
+  configureAccountConnectionInputSchema,
+  type AccountConnectionMethod,
+  type AccountKind,
+  type AccountProfile,
+  type ConfigureAccountConnectionInput,
+} from './api.js'
 
 const connectionHomesFormSchema = Schema.toStandardSchemaV1(
   Schema.Struct({
@@ -20,10 +28,16 @@ interface ConnectionOptionsProps {
   readonly configure: (change: ConnectionChange) => void
 }
 
+const CLI_METHOD_LABELS = new Map<AccountKind, string>([
+  ['codex', 'Existing login'],
+  ['mistral', 'Mistral Vibe login'],
+  ['antigravity', 'Antigravity CLI login'],
+])
+
 const methodLabel = (method: AccountConnectionMethod, account: AccountProfile): string => {
   if (method === 'subscription') return 'Claude account'
   if (method === 'device') return 'Browser sign-in'
-  if (method === 'cli') return account.kind === 'codex' ? 'Existing login' : account.kind === 'mistral' ? 'Mistral Vibe login' : 'CLI login'
+  if (method === 'cli') return CLI_METHOD_LABELS.get(account.kind) ?? 'CLI login'
   return account.kind === 'cursor' ? 'Access token' : 'API key'
 }
 
@@ -34,28 +48,26 @@ export const AccountConnectionOptions = (props: ConnectionOptionsProps): JSX.Ele
   return (
     <section aria-label="Sign-in options" className="dshx:flex dshx:min-w-0 dshx:flex-col dshx:gap-3">
       {primary.length > 1 || props.method === 'reference' ? (
-        <div className="dshx:flex dshx:gap-1 dshx:rounded-lg dshx:bg-muted dshx:p-1" aria-label="Sign-in method">
+        // One choice of a few: the kit ToggleGroup, its selected item the kit's, not restyled pressed buttons.
+        <ToggleGroup
+          aria-label="Sign-in method"
+          className="dshx:w-full"
+          disabled={props.busy}
+          onValueChange={next => {
+            const method = primary.find(candidate => candidate === next)
+            if (method !== undefined && method !== props.method) props.configure({ mode: method })
+          }}
+          size="sm"
+          type="single"
+          value={props.method}
+          variant="outline"
+        >
           {primary.map(method => (
-            <Button
-              className={
-                method === props.method
-                  ? 'dshx:min-w-0 dshx:flex-1 dshx:shrink dshx:bg-background dshx:text-xs dshx:shadow-sm'
-                  : 'dshx:min-w-0 dshx:flex-1 dshx:shrink dshx:text-xs'
-              }
-              key={method}
-              type="button"
-              size="sm"
-              variant={method === props.method ? 'secondary' : 'ghost'}
-              aria-pressed={method === props.method}
-              disabled={props.busy}
-              onClick={() => {
-                if (method !== props.method) props.configure({ mode: method })
-              }}
-            >
+            <ToggleGroupItem className="dshx:min-w-0 dshx:flex-1 dshx:shrink dshx:text-xs" key={method} value={method}>
               {methodLabel(method, props.account)}
-            </Button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       ) : null}
       <details key={`${props.account.instanceId}:${props.method}`} open={props.method === 'reference'} className="dshx:text-xs">
         <summary className="dshx:cursor-pointer dshx:text-muted-foreground">More options</summary>
@@ -77,7 +89,7 @@ export const AccountConnectionOptions = (props: ConnectionOptionsProps): JSX.Ele
               Use default Claude Code login
             </Button>
           ) : null}
-          {props.account.kind === 'codex' || props.account.kind === 'claude' ? (
+          {props.account.kind === 'codex' || props.account.kind === 'claude' || props.account.kind === 'antigravity' || props.account.kind === 'vibe' ? (
             <ConnectionHomes key={`${props.account.instanceId}:${props.account.homePath}:${props.account.shadowHomePath}`} {...props} />
           ) : null}
         </div>
@@ -88,6 +100,7 @@ export const AccountConnectionOptions = (props: ConnectionOptionsProps): JSX.Ele
 
 const ConnectionHomes = (props: ConnectionOptionsProps): JSX.Element => {
   const codex = props.account.kind === 'codex'
+  const homeCopy = AccountConnectionHomeCopy.forKind(props.account.kind)
   const form = useAppForm({
     defaultValues: { homePath: props.account.homePath, shadowHomePath: props.account.shadowHomePath },
     validationLogic: revalidateLogic(),
@@ -106,15 +119,7 @@ const ConnectionHomes = (props: ConnectionOptionsProps): JSX.Element => {
         }}
       >
         <fieldset disabled={props.busy} className="dshx:flex dshx:min-w-0 dshx:flex-col dshx:gap-3">
-          <form.AppField name="homePath">
-            {field => (
-              <field.TextField
-                label={codex ? 'Shared Codex home' : 'CLAUDE_CONFIG_DIR'}
-                monospace
-                description={codex ? 'Shared state; custom homes need a separate auth overlay.' : 'Directory containing your Claude Code login.'}
-              />
-            )}
-          </form.AppField>
+          <form.AppField name="homePath">{field => <field.TextField label={homeCopy.label} monospace description={homeCopy.description} />}</form.AppField>
           {codex ? (
             <form.AppField name="shadowHomePath">
               {field => (
@@ -172,7 +177,7 @@ export const ExistingConnectionReference = (props: ConnectionOptionsProps): JSX.
               label="Existing credential reference"
               monospace
               placeholder={example}
-              description="An existing DSH credential or Host environment variable."
+              description="An existing DSH credential or an environment variable DSH was started with."
             />
           )}
         </form.AppField>

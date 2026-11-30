@@ -30,9 +30,9 @@ The rules that keep the list honest:
 
 Selecting revisions in the graph and choosing **Review together** is presentation state over one read, so the capability is `diffs_review_revisions` (diffs-review, read-only): each revision with its own files, ancestors first, with gaps and unresolved ids named. The selection itself and which panel opens are not tools. `jj_details` reads one revision's patch, and `changes_mark_viewed` writes a combined review's marks with the range `<commit>-` to `<commit>`.
 
-## Compact subagent run card (DSH0.2.1-rc.2)
+## Compact subagent dock row (DSH0.2.1-rc.2)
 
-The composer dock's compact run card shows a working subagent's current tool, route, elapsed turn time and step count. **Stop** reuses the existing interrupt verb: the card confirms first, then calls the child session's cancel, which is the same path `thread_stop` and the native `interrupt_agent` reach; there is no second stop tool. **Open thread** is client navigation (which thread the browser shows), so it is presentation-only. **Pause** is not rendered: DSH has no Host verb that pauses a session and resumes it, so the card must not fake one. An Agent sees the same facts as the card through `list_agents` and `thread_references`, not through a new read tool. The card itself has no write of its own; the setting is `subagentRunCards` and is switched by the user.
+The composer dock's compact row shows a working subagent's current step, elapsed turn time and, opened, its model. **Stop** reuses the existing interrupt verb: the row confirms first, then calls the child session's cancel, which is the same path `thread_stop` and the native `interrupt_agent` reach; there is no second stop tool. **Open thread** is client navigation (which thread the browser shows), so it is presentation-only. **Pause** is not rendered: DSH has no Host verb that pauses a session and resumes it, so the row must not fake one. An Agent sees the same facts as the row through `list_agents` and `thread_references`, not through a new read tool. The row itself has no write of its own; the setting is `subagentRunCards` and is switched by the user.
 
 ## Thread-local account handoff (DSH0.2.1-rc.2)
 
@@ -105,7 +105,7 @@ backing verb; `host-gap` counts capabilities no verb can reach yet.
 | editor                                                                                                      | 7                    | 1                                                                                                                                                                                                                                                                                                                                                                    | 5             | 2                                        |
 | diff-viewed                                                                                                 | 3                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 1             | 2                                        |
 | prompt-stash                                                                                                | 6                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 1             | 5                                        |
-| agents                                                                                                      | 9                    | 5 (`agents_list`, `agents_get`, `agents_threads`, `agents_save`, `agents_remove`)                                                                                                                                                                                                                                                                                    | 0             | 1                                        |
+| agents                                                                                                      | 17                   | 13 (`agents_list`, `agents_get`, `agents_threads`, `agents_save`, `agents_remove`, `agents_tool_catalog`, `agents_tool_access_get`, `agents_tool_access_set`, `agents_subagents_set`, `agents_project_defaults`, `agents_project_default_set`, `agents_thread_access`, `agents_thread_override_set`)                                                                 | 0             | 1                                        |
 | backlog                                                                                                     | 16                   | 16                                                                                                                                                                                                                                                                                                                                                                   | 0             | 0                                        |
 | queue-reorder                                                                                               | 7                    | 2 (not installed)                                                                                                                                                                                                                                                                                                                                                    | 5             | 1                                        |
 | hmr-gate                                                                                                    | 1                    | 1 (`hmr_gate_status`)                                                                                                                                                                                                                                                                                                                                                | 0             | 0                                        |
@@ -113,13 +113,12 @@ backing verb; `host-gap` counts capabilities no verb can reach yet.
 | agent-telemetry                                                                                             | 0                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 0             | 0                                        |
 | request-messages                                                                                            | 1                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 0             | 1                                        |
 | rich-composer                                                                                               | 2                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 0             | 2                                        |
-| send-after-upload                                                                                           | 2                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 1             | 1                                        |
 | attachment-gallery                                                                                          | 5                    | 0                                                                                                                                                                                                                                                                                                                                                                    | 2             | 3                                        |
 | thread-transfer                                                                                             | 2                    | 4 (`thread_export`, `thread_bundle_inspect`, `thread_import`, `thread_import_destinations`)                                                                                                                                                                                                                                                                          | 0             | 0                                        |
 | thread-share                                                                                                | 8                    | 6 (`thread_share_list`, `thread_share_create`, `thread_share_revoke`, `thread_share_export`, `thread_share_publish_status`, `thread_share_publish_stop`); starting a public tunnel is user-only by design                                                                                                                                                            | 0             | 0                                        |
 | Native session / workspace / model                                                                          | 46                   | 15 (partly)                                                                                                                                                                                                                                                                                                                                                          | 31            | 7                                        |
 | Native platform / admin                                                                                     | 40                   | 3                                                                                                                                                                                                                                                                                                                                                                    | 30            | 11                                       |
-| settings-shell, mcp-servers, secret-catalog (+ `plugin-ui`, `shared-runtime`, `shared-streams`: no surface) | 53                   | 17 (`secret_list`, `secret_get`, `secret_reference_status`, `mcp__*`, `settings_list`, `settings_set`, `settings_unset`, `dsh_release_status`, 9 `mcp_*`)                                                                                                                                                                                                            | 19            | 5                                        |
+| settings-shell, mcp-servers, secret-catalog (+ `plugin-ui`, `shared-runtime`, `shared-streams`: no surface) | 53                   | 18 (`secret_list`, `secret_get`, `secret_run`, `secret_reference_status`, `mcp__*`, `settings_list`, `settings_set`, `settings_unset`, `dsh_release_status`, 9 `mcp_*`)                                                                                                                                                                                              | 19            | 5                                        |
 
 ## Missing tools
 
@@ -217,6 +216,12 @@ so the agent can follow the same asynchronous pass the user watches.
 Settings › Projects › **Main branch** pairs `jj_project_bookmark` (read-only:
 the branch and the layer that chose it) with `jj_set_project_bookmark` (write;
 `bookmark: null` reverses it to Automatic).
+A conflicted bookmark's refusal pairs `jj_bookmark_conflict` (read-only: the
+revisions it points at) with `jj_resolve_bookmark_conflict` (write; full commit
+id, `confirm: true` with no default). Picking which revision a shared bookmark
+keeps is the user's call, so the tool says to run only when the user chose one,
+never on the agent's own judgment. No tool re-creates the conflict: `jj undo`
+in the project is the way back, and the integration test covers it.
 
 Productivity pass Q3 adds three, bound to the same methods the UI calls: `dsh_update_check` (read-only; Settings ›
 About › Update DSH's Check: fetch, What's new, what it would rebuild and whether a restart follows, plus the update
@@ -334,21 +339,27 @@ agent must not decide for the person the question or approval is waiting on.
 Remote administration has its own tools, each bound to one dshx method and one
 SSH-bounded verb: `multi_host_exec` (one command, exit code and both streams,
 120 s at most), `multi_host_doctor` (read-only facts plus the diagnostics worth
-acting on, such as the Nix Node build DSH cannot boot or a profile pinning a core
-version the runtime does not run), `multi_host_provision` (official Node through
+acting on, such as the Nix Node build DSH cannot boot, a profile pinning a core
+version the runtime does not run, or a pnpm that installs globals into a shared
+virtual store where a global dsh cannot resolve its own dependencies),
+`multi_host_provision` (official Node through
 fnm, checkout, install, build, CLI, profile and headless runtime; `dryRun` plans,
 `confirm: 'next'` runs one step per call and `confirm: 'all'` runs the named
-steps), `multi_host_runtime_status`, `multi_host_runtime_control` (start/stop; a
+steps; the CLI step installs with `--config.enableGlobalVirtualStore=false` and a
+failed install carries that recovery command), `multi_host_runtime_status`,
+`multi_host_runtime_control` (start/stop; a
 stop refuses a pid whose command is not that machine's DSH web),
 `multi_host_runtime_logs` and `multi_host_checkout_sync` (the Hosts page's Sync
 checkout; `apply: false` fetches and reports without changing files, and it never
 pushes). Provisioning never installs fnm itself:
 that is the machine's own setup, reported as a blocked step.
 
-The remote inventory adds no user verb: it renders the `sessions` that
-`multi_host_status`/`runtimeStatus` already returns, and that read already has
-its agent tool. The waiting-on-host banner is presentation over the same
-transcript read (`multi_host_thread_transcript`).
+The remote inventory adds one user verb through the runtime that owns a thread: `threadArchive` and
+`threadUnarchive` (`multi_host_thread_archive`, `multi_host_thread_unarchive`) archive or restore it through the
+Workspace API that runtime's own sidebar uses. The rest of the inventory renders the `sessions` that
+`multi_host_status`/`runtimeStatus` already returns, including that runtime's archived set, and that read already
+has its agent tool. The waiting-on-host banner is presentation over the same transcript read
+(`multi_host_thread_transcript`).
 
 Deliberately untooled, pinned by a test:
 
@@ -363,9 +374,10 @@ Deliberately untooled, pinned by a test:
 | `runtimeUpsert` / `hostUpsert`         | Registration steps `multi_host_save_ssh_host` already performs                                       |
 | `sessionCursor`                        | Internal polling cursor                                                                              |
 
-Replying to and stopping a remote thread now have dedicated methods
-(`threadReply`, `threadStop`) and tools (`multi_host_thread_reply`,
-`multi_host_thread_stop`), so no Agent needs the raw `runtimeCall` for them.
+Replying to, stopping, archiving and restoring a remote thread now have dedicated methods
+(`threadReply`, `threadStop`, `threadArchive`, `threadUnarchive`) and tools
+(`multi_host_thread_reply`, `multi_host_thread_stop`, `multi_host_thread_archive`,
+`multi_host_thread_unarchive`), so no Agent needs the raw `runtimeCall` for them.
 
 ### agent-toolkit
 
@@ -507,7 +519,7 @@ titles, content and memory`) — read-only `memory_projects`,
   types only, so they need schemas before they can publish tool schemas; settings
   go through `settings_set`.
 
-### editor, diff-viewed, queue-reorder, attachments, send-after-upload
+### editor, diff-viewed, queue-reorder, attachments, held send
 
 - `editor`: **`editor_write` is bound** (sibling revision `feat(editor): expose
 the guarded save as an agent tool`) — the sha256-guarded save, with `sessionId`
@@ -530,7 +542,7 @@ steer a queued message`). Still missing: `queue_move_to_thread` (the prompt half
   `QueueAction.edit` is text-only (a recorded Host gap).
 - `attachment-gallery`: `session_attach_file` (session attachment + upload),
   `session_read_attachment` (`session/attachment`).
-- `send-after-upload`: `session_queue_message` (queue-mode prompt, reachable as
+- `rich-composer` held send: `session_queue_message` (queue-mode prompt, reachable as
   `thread_prompt` with `mode: 'queue'`).
 
 ### Native DSH session, workspace, model
@@ -628,6 +640,10 @@ Secret Catalog binds `secret_reference_status` (read-only) to the
 `secret-catalog-setup.referenceStatus` verb its reference repair card uses: why
 one `secret:ALIAS[@env]` does not resolve, as a typed state, without returning
 the value.
+`secret_run` runs a command with the workspace's aliases injected: the Host
+talks to one long-lived `secret mcp` child, and the CLI replaces exact value
+bytes in the child's output with `[scrubbed]`, so an agent can use a credential
+without receiving it.
 `request_secret` asks the user to store a value through the Catalog's masked
 form and returns only its reference; `secret_requests_pending` (read-only)
 lists waiting requests, and `secret_remove_alias` (explicit `confirm: true`) is
@@ -678,9 +694,13 @@ Profile-level plugin install/remove exists in core `plugin_manager`
   verb opens a UI surface; navigation and layout are client-only.
 - **Right-sidebar tabs, left-sidebar grouping, tab strips, workbench docking**
   (workbench, main-tabs, thread-sidebar): client layout state.
-- **Composer and draft state** (rich-composer `insertReference`, prompt-stash
-  library and drafts, send-after-upload cancel banner, attachment draft retry):
-  the composer is client-owned; no Host RPC writes into a user's draft.
+- **Composer and draft state** (rich-composer `insertReference`, pending
+  annotations, prompt-stash library and drafts, held-send status line, attachment
+  draft retry): editing remains scoped to the user's composer draft and is
+  presentation-only, not an agent tool. Rich-composer's plugin-owned Host
+  persistence now backs pending annotations through its storage API; that does
+  not introduce new editing actions or claim agent-tool parity. Sent-annotation
+  history and its existing API are unchanged.
 - **Review marks** (diff-viewed, jujutsu, thread-sidebar read state): stored in
   `localStorage`, no Host projection.
 - **Jujutsu revision filters** (author/date/mine/immutable) and `open-in-editor`:
@@ -807,9 +827,13 @@ Semantics worth knowing:
 - Write methods take an optional `sessionId` and default to the **calling**
   thread, so a thread can rename, fork, pin, stop, re-model, archive or move
   itself.
-- `thread_settle` writes the plugin's own settled status through its settings
-  scope; the Host then refuses every model step that Session proposes, so a late
-  wake ends as `blocked` until `thread_unsettle`.
+- `thread_settle` writes the plugin's own settled status (its `thread_settled`
+  storage domain, no longer the settings namespace); the Host then refuses every
+  model step that Session proposes, so a late wake ends as `blocked` until
+  `thread_unsettle`. The thread list reads and changes the same status through
+  the `thread-sidebar-settled` API (`read`, read-only, and `change`), which has no
+  agent tool of its own: `thread_list` (settled state per thread),
+  `thread_settle` and `thread_unsettle` cover them for the Agent.
 - `thread_archive` never stops running work on its own. A running thread is
   refused with the active families (turn, job, subagent, schedule) named; only
   `stopActivity: true`, which the description ties to an explicit user request,
@@ -818,10 +842,13 @@ Semantics worth knowing:
   completion (b:eqtb). The subscription defaults the subscriber to the calling
   thread, is durable Host state in the `thread_subscriptions` domain, and makes
   the target's `turn/end` queue ONE compact notice into the subscriber — status
-  (`finished`, `failed`, `blocked`, `stopped`, `truncated`, or
-  `waiting-on-question`) plus a 320-character answer preview, never the
-  transcript — through session-controller's `sessions.message` with
-  `wake: true`. Without an edge nothing is delivered, so a thread started with
+  (`finished`, `failed`, `blocked`, `stopped`, `truncated`, or `input-needed`)
+  plus a 320-character answer preview, never the transcript — through
+  session-controller's `sessions.message` with `wake: true`. A question the
+  target was left waiting on is noticed on its own once it stayed open 20 s (a
+  blocking `ask_user_question` never ends its turn), quoting the header,
+  question and options and both ways to answer it. Without an edge nothing is
+  delivered, so a thread started with
   `thread_create`/`thread_fork` stays silent. A thread cannot watch itself, a
   pair cannot watch itself in both directions (they would wake each other), and
   an archived subscriber or target ends the edge. `thread_subscriptions` is the

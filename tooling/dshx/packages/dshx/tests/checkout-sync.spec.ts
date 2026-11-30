@@ -3,10 +3,19 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import * as Schema from 'effect/Schema'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CheckoutRebuild } from '../src/checkout/rebuild.js'
 import { planCheckout, syncCheckout } from '../src/checkout/sync.js'
 import { runCli } from '../src/cli/run.js'
+import { decodeJson, jsonValueSchema } from '../src/json.js'
+
+const cliEnvelopeSchema = Schema.Struct({
+  command: Schema.optionalKey(Schema.String),
+  ok: Schema.Boolean,
+  data: Schema.optionalKey(jsonValueSchema),
+  error: Schema.optionalKey(jsonValueSchema),
+})
 
 const jjAvailable = spawnSync('jj', ['--version']).status === 0
 
@@ -324,7 +333,7 @@ describe.skipIf(!jjAvailable)('dshx checkout sync against real jj', () => {
       let out = ''
       stdout.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')))
       const code = await runCli(argv, { io: { stdin: new PassThrough(), stdout, stderr: new PassThrough() } })
-      return { code, envelope: JSON.parse(out) }
+      return { code, envelope: decodeJson(cliEnvelopeSchema, out) }
     }
     expect(await run(['checkout', 'sync', '--cwd', lander, '--dry-run', '--json'])).toMatchObject({
       code: 0,
@@ -450,6 +459,19 @@ describe('checkout rebuild selection', () => {
       ['@dshfiles/quiet', true],
       ['@dshfiles/sidebar', true],
     ])
+  })
+
+  it('rebuilds the shared stylesheet owner when a client plugin changes, since its sheet scans every plugin', () => {
+    plugin('ui-styles', { '@dshfiles/plugin-ui': 'workspace:*' }, { client: ['../src/client.ts'] })
+    const names = (changedFiles: readonly string[]): readonly string[] => CheckoutRebuild.plan({ root, changedFiles }).plugins.map(entry => entry.name)
+    expect(names(['plugins/@dshfiles/sidebar/src/client.tsx'])).toEqual(['@dshfiles/sidebar', '@dshfiles/ui-styles'])
+    expect(CheckoutRebuild.plan({ root, changedFiles: ['plugins/@dshfiles/sidebar/src/client.tsx'] }).plugins).toContainEqual({
+      name: '@dshfiles/ui-styles',
+      host: false,
+      client: true,
+    })
+    // A Host-only plugin renders no classes.
+    expect(names(['plugins/@dshfiles/quiet/src/host.ts'])).toEqual(['@dshfiles/quiet'])
   })
 
   it('never opens a bundle source map when nothing changed', () => {

@@ -4,12 +4,13 @@ import { CopyIcon } from '@dshfiles/plugin-ui/icons'
 import { useState } from 'react'
 import type { WorkspacePickerPorts } from '@dshfiles/workspace-folder-picker/picker'
 import { ApiKeySetupDialog } from './api-key-setup-dialog.js'
-import { AccountsRules, type AccountDraft } from './api.js'
+import { AccountsRules, vibeBridge, type AccountDraft } from './api.js'
 import { NumberedSection } from './panel-primitives.js'
 import { AccountDraftModel } from './account-draft.js'
 import { shouldOfferCredentialSetup } from './credential-setup-model.js'
 import type { AccountsPanelState } from './use-accounts-panel-state.js'
 import { ShellCommand } from './shell-command.js'
+import { VibeBridgeSwitch } from './vibe-bridge-switch.js'
 
 const PathField = (props: {
   readonly label: string
@@ -41,27 +42,32 @@ const KEY_FIELD = {
   codex: null,
   'github-copilot': null,
   claude: {
-    label: 'SETUP TOKEN',
-    hint: 'Optional `claude setup-token` reference. The value stays in DSH credentials or the Host environment.',
+    label: 'Setup token',
+    hint: 'Optional `claude setup-token` reference. The value stays in DSH credentials or DSH’s environment.',
     placeholder: 'CLAUDE_WORK_API_KEY',
   },
   'opencode-go': {
     label: 'API KEY',
-    hint: 'Name the key reference; the value stays in DSH credentials or the Host environment.',
+    hint: 'Name the key reference. The value stays in DSH credentials or DSH’s environment.',
     placeholder: 'OPENCODE_API_KEY',
   },
-  commandcode: { label: 'API KEY', hint: 'Name the key reference; empty falls back to `cmd login`.', placeholder: 'COMMANDCODE_API_KEY' },
+  commandcode: { label: 'API KEY', hint: 'Name the key reference. Empty falls back to `cmd login`.', placeholder: 'COMMANDCODE_API_KEY' },
   cursor: { label: 'ACCESS TOKEN', hint: 'Optional token reference. Empty uses the `cursor-agent login`.', placeholder: 'CURSOR_WORK_API_KEY' },
   mistral: {
     label: 'API KEY',
     hint: 'Optional key reference. Empty uses the Mistral Vibe login in ~/.vibe/.env (`vibe --setup`).',
     placeholder: 'MISTRAL_WORK_API_KEY',
   },
+  antigravity: null,
+  // A Vibe account's only path is its VIBE_HOME, which gets its own field below; it carries no key reference.
+  vibe: null,
 } satisfies Record<AccountDraft['kind'], { readonly label: string; readonly hint: string; readonly placeholder: string } | null>
 
 const launchCommandFor = (draft: AccountDraft): string | null => {
   if (draft.kind === 'codex' && draft.shadowHomePath.trim() !== '') return ShellCommand.withEnvironment('CODEX_HOME', draft.shadowHomePath, 'codex')
   if (draft.kind === 'claude') return claudeLaunchCommand(draft.homePath.trim())
+  if (draft.kind === 'antigravity') return antigravityLaunchCommand(draft.homePath.trim())
+  if (draft.kind === 'vibe') return vibeLaunchCommand(draft.homePath.trim())
   return null
 }
 
@@ -74,6 +80,20 @@ const claudeLaunchCommand = (homePath: string): string | null => {
   if (/^~\/\.claude\/?$/u.test(homePath)) return 'claude'
   if (homePath.startsWith('~/')) return `CLAUDE_CONFIG_DIR="$HOME"/${ShellCommand.posixQuote(homePath.slice(2))} claude`
   return ShellCommand.withEnvironment('CLAUDE_CONFIG_DIR', homePath, 'claude')
+}
+
+/** `agy` finds its login under `$HOME/.gemini`; an empty home is the user's own, and a quoted `~` would not expand. */
+const antigravityLaunchCommand = (homePath: string): string => {
+  if (homePath === '' || /^~\/?$/u.test(homePath)) return 'agy'
+  if (homePath.startsWith('~/')) return `HOME="$HOME"/${ShellCommand.posixQuote(homePath.slice(2))} agy`
+  return ShellCommand.withEnvironment('HOME', homePath, 'agy')
+}
+
+/** `vibe` reads its login from VIBE_HOME; an empty home is the user's own default profile. */
+const vibeLaunchCommand = (homePath: string): string => {
+  if (homePath === '' || /^~\/\.vibe\/?$/u.test(homePath)) return 'vibe --setup'
+  if (homePath.startsWith('~/')) return `VIBE_HOME="$HOME"/${ShellCommand.posixQuote(homePath.slice(2))} vibe --setup`
+  return ShellCommand.withEnvironment('VIBE_HOME', homePath, 'vibe --setup')
 }
 
 export const RuntimePathsSection = (props: {
@@ -103,14 +123,14 @@ export const RuntimePathsSection = (props: {
   else if (credentialInfo?.configured === true)
     credentialStatus =
       credentialInfo.source === 'env'
-        ? 'Using the Host environment. To change this key, update that environment value and restart DSH; environment values take precedence over saved credentials.'
+        ? 'Using DSH’s environment, which wins over saved credentials. To change this key, update that variable and restart DSH.'
         : `Key is available from ${credentialInfo.source ?? 'a DSH credential source'}. You can replace or import it below; changes apply to the next request.`
   else if (credentialInfo?.configured === false && !credentialInfo.writable)
-    credentialStatus = 'This key comes from a read-only source. Change the source itself; saved-key setup is unavailable for this reference.'
+    credentialStatus = 'This key comes from a read-only source. Change the source itself. Saved-key setup is unavailable for this reference.'
   else if (credentialInfo?.configured === false) credentialStatus = 'No key is saved yet. Use Set up key to enter one or import it from Secret Catalog.'
   else if (props.state.credentialInfoUnavailable)
     credentialStatus =
-      'Credential status is unavailable. Check that DSH credential management is enabled; setup actions stay disabled until the source can be verified.'
+      'Credential status is unavailable. Check that DSH credential management is enabled. Setup actions stay disabled until the source can be verified.'
   return (
     <NumberedSection
       actions={
@@ -158,6 +178,37 @@ export const RuntimePathsSection = (props: {
           placeholder="~/.claude"
           value={draft.homePath}
         />
+      ) : null}
+      {draft.kind === 'antigravity' ? (
+        <PathField
+          ariaLabel="HOME for agy"
+          hint="Where the Antigravity CLI keeps this account's Google login (~/.gemini). Empty uses your own home; give each extra Google account its own folder."
+          label="HOME for agy"
+          onChange={homePath => setDraft({ ...draft, homePath })}
+          placeholder="empty: ~ (agy acp --login)"
+          value={draft.homePath}
+        />
+      ) : null}
+      {draft.kind === 'vibe' ? (
+        <>
+          <PathField
+            ariaLabel="VIBE_HOME"
+            hint="The folder `vibe --setup` signed in to. Empty uses your own ~/.vibe; a thread on this account draws that plan's Vibe & Studio allowance."
+            label="VIBE_HOME"
+            onChange={homePath => setDraft({ ...draft, homePath })}
+            placeholder="~/.vibe"
+            value={draft.homePath}
+          />
+          <VibeBridgeSwitch
+            bridge={vibeBridge(draft.bridge)}
+            disabled={props.state.saving === true}
+            onChange={bridge => {
+              const next = { ...draft, bridge }
+              setDraft(next)
+              void save(next)
+            }}
+          />
+        </>
       ) : null}
       {keyField === null ? null : (
         <>

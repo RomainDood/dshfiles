@@ -2,6 +2,7 @@ import { Option, Schema } from 'effect'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { useMemo } from 'react'
+import { ListTodoIcon } from '@dshfiles/plugin-ui/icons'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -13,11 +14,15 @@ import { AttentionSubjectOpeners } from '@dshfiles/activity-timeline/attention-o
 import type { ChatTurnActionExtras } from '@dshfiles/chat/chat-focus'
 import { InlineReferences } from '@dshfiles/chat/inline-references'
 import { RevisionSections, type RevisionSectionTarget } from '@dshfiles/jj-integration/revision-sections'
+import { jjIntegrationApi } from '@dshfiles/jj-integration/api'
 import { createApiClient, defineClient, LinkHandler } from '@dshfiles/dshx/client'
 import type {} from '@dshfiles/input-trigger/client'
 import { EntityKinds, type EntityPreviewProps } from '@dshfiles/input-trigger/entity-registry'
 import { EntityLabels } from '@dshfiles/plugin-ui/hooks/entity-labels'
 import { PluginQueryProvider } from '@dshfiles/plugin-ui/query'
+
+/** The Backlog page and its editor load when the page first opens, not at page boot. */
+const BacklogPanel = lazyView(() => import('./backlog-panel.js').then(module => module.BacklogPanel), { label: 'Backlog' })
 
 import { AgentDispatchProvider } from './agent-dispatch-context.js'
 import { AgentComments, type AgentDispatchPort } from './agent-dispatch.js'
@@ -31,7 +36,8 @@ import { BacklogMentionChip } from './backlog-mention-chip.js'
 import { BacklogMentionDropInput } from './backlog-mention-drop.js'
 import { backlogUserTextRule } from './backlog-user-text.js'
 import { WorkbenchMainNavigation, workbenchPanels } from '@dshfiles/workbench/registry'
-import { BacklogPanel, type StartThreadPorts } from './backlog-panel.js'
+import type { StartThreadPorts } from './backlog-panel.js'
+import { lazyView } from '@dshfiles/plugin-ui/components/lazy-view'
 import { BACKLOG_PANEL_ID } from './panel-draft.js'
 import { backlogInlineReference } from './backlog-inline-reference.js'
 import { RevisionBacklinks, ThreadBacklinks } from './backlinks-chips.js'
@@ -40,7 +46,14 @@ import { MessageQuote } from './message-quote.js'
 import { QuoteReplyButton } from './quote-reply-button.js'
 import { BacklogReferencePreview } from './backlog-reference-preview.jsx'
 import { BacklogNotices, BacklogNoticeToast } from './notices.js'
-import { defaultTargetFor, StartThreadForm, type StartThreadCatalog, type StartThreadOutcome, type StartThreadRequest } from './start-thread.js'
+import {
+  defaultTargetFor,
+  StartThreadForm,
+  type StartThreadCatalog,
+  type StartThreadDestination,
+  type StartThreadOutcome,
+  type StartThreadRequest,
+} from './start-thread.js'
 import './client.css'
 
 const PANEL_ID = 'dshfiles-backlog-panel' satisfies typeof BACKLOG_PANEL_ID
@@ -80,6 +93,7 @@ export default defineClient({
       return () => window.removeEventListener('dshfiles:backlog-capture', openCapture)
     }, 'backlog: command palette capture')
     const agents = createApiClient(ctx, agentsApi)
+    const jj = createApiClient(ctx, jjIntegrationApi)
     const startOne = async (request: StartThreadRequest, report: boolean): Promise<StartThreadOutcome> => {
       const failed = (reason: string): StartThreadOutcome => {
         if (report) BacklogNotices.show({ text: reason, kind: 'failure', sessionId: null })
@@ -90,6 +104,8 @@ export default defineClient({
         ids: request.items.map(item => item.id),
         workspaceId: request.target.kind === 'project' ? request.target.projectId : undefined,
         cwd: request.target.kind === 'cwd' ? request.target.path : undefined,
+        isolate: request.checkout === undefined ? undefined : request.checkout.kind === 'own',
+        base: request.checkout?.kind === 'own' && request.target.kind === 'project' ? request.checkout.base : undefined,
         agent: request.agent?.handle,
         provider: request.provider ?? undefined,
         model: request.model ?? undefined,
@@ -123,6 +139,22 @@ export default defineClient({
         if (!result.ok) throw new Error(result.error.message)
         return StartThreadForm.catalog(result.value)
       },
+      loadDestination: async (projectId: string): Promise<StartThreadDestination | null> => {
+        // The same answer the New thread row reads; a Host without jj-integration, or a folder outside a repository,
+        // leaves the thread to the Host default (its own workspace when a provider claims the project).
+        try {
+          const destination = await jj.destination({ workspaceId: projectId })
+          if (destination.vcs === 'none') return null
+          return {
+            vcs: destination.vcs,
+            mainBookmark: destination.targetBookmark ?? null,
+            bookmarks: destination.bookmarks,
+            remoteBookmarks: destination.remoteBookmarks ?? [],
+          }
+        } catch {
+          return null
+        }
+      },
       listAgents: async () => {
         try {
           const snapshot = await agents.list()
@@ -144,7 +176,7 @@ export default defineClient({
         const text =
           failed.length === 0
             ? `Started ${String(started.length)} threads for ${StartThreadForm.refs(request.items)}`
-            : `Started ${String(started.length)} of ${String(requests.length)} threads; ${String(failed.length)} failed.`
+            : `Started ${String(started.length)} of ${String(requests.length)} threads. ${String(failed.length)} failed: start them again.`
         if (report) BacklogNotices.show({ text, kind: failed.length === 0 ? 'success' : 'failure', sessionId: null })
         const last = started.at(-1)
         return failed.length === 0 && last !== undefined ? { ok: true, sessionId: last.sessionId } : { ok: false, reason: text }
@@ -203,12 +235,12 @@ export default defineClient({
           agent = found.agent
         } catch {
           return automatic
-            ? { kind: 'failed', reason: 'The agent list is unavailable, so the reply was not routed.' }
+            ? { kind: 'failed', reason: 'The agent list did not load, so the reply was not routed. Reply again.' }
             : { kind: 'skipped', reason: 'agents-unavailable' }
         }
         if (agent === null)
           return automatic
-            ? { kind: 'failed', reason: 'The @dsh agent is unavailable, so the reply was not routed.' }
+            ? { kind: 'failed', reason: 'The @dsh agent was not found, so the reply was not routed. Check the handle and reply again.' }
             : { kind: 'skipped', reason: 'unknown-agent' }
         if (!agent.enabled)
           return automatic
@@ -216,7 +248,7 @@ export default defineClient({
             : { kind: 'skipped', reason: 'disabled-agent' }
         if (mention !== null) {
           const candidates = await api.safe.agentContinuationCandidates({ id: item.id, handle })
-          if (!candidates.ok) return { kind: 'failed', reason: `Existing threads could not be checked: ${candidates.error.message}` }
+          if (!candidates.ok) return { kind: 'failed', reason: `Existing threads could not be checked. Reply again. ${candidates.error.message}` }
           if (candidates.value.length > 0) {
             const selection = await chooseContinuation({ agent: AgentComments.choice(agent), threads: candidates.value })
             if (selection.kind === 'cancel') return { kind: 'skipped', reason: 'continuation-cancelled' }
@@ -422,19 +454,10 @@ export default defineClient({
   },
 })
 
+/**
+ * The Backlog's nav glyph is the Work destination's list glyph, the one its rail item and tab draw, at the nav's 1.5
+ * stroke, so the item reads as the same place in all three seats (council round 6, D3).
+ */
 const PanelGlyph = (props: { readonly size?: number }): JSX.Element => (
-  <svg
-    aria-hidden
-    width={props.size ?? 18}
-    height={props.size ?? 18}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-  >
-    <rect x="3.5" y="4" width="5" height="16" rx="1.5" />
-    <rect x="10" y="4" width="5" height="10" rx="1.5" />
-    <rect x="16.5" y="4" width="4" height="6" rx="1.5" />
-  </svg>
+  <ListTodoIcon aria-hidden data-backlog-panel-glyph="" size={props.size ?? 18} strokeWidth={1.5} />
 )

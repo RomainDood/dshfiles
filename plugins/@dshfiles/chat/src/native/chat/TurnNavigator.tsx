@@ -12,7 +12,7 @@ import type { ChatViewSlotProps } from '../contract/slots.ts'
 
 type ChatKey = Parameters<ChatViewSlotProps['t']>[0]
 import { TURN_MARK_FILTERS, type TurnMarkFilter } from '../../turn-marks.ts'
-import type { TurnRailItem } from './turn-rail-items.ts'
+import { seenBoundaryIndex, type TurnRailItem } from './turn-rail-items.ts'
 import css from './TurnNavigator.module.css'
 
 interface TurnNavigatorProps {
@@ -28,6 +28,8 @@ interface TurnNavigatorProps {
   readonly onFilterChange?: (filter: TurnMarkFilter) => void
   readonly inView?: { readonly first: number; readonly last: number } | null
   readonly onStep?: (direction: 'previous' | 'next') => void
+  /** The highest Turn the reader has reached; the track marks the unseen Turns below it. */
+  readonly seenTurn?: number | null
 }
 
 const KIND_CLASS: Record<TurnRailItem['kind'], string | undefined> = {
@@ -61,8 +63,13 @@ export interface TurnNavigatorHandle {
 
 /** Fixed pitch between neighbouring marks; overflow scrolls inside the frame. */
 const TURN_SPACING_PX = 10
-/** Rail padding above the first mark and below the last one, per end. */
-const RAIL_INSET_PX = 6
+/**
+ * dshfiles (council round 34 B2): the resting track's padding outside the first and last mark's 10px seat, so the active
+ * 20px tick never meets the track's rounded ends.
+ */
+const RAIL_PAD_PX = 6
+/** Rail padding above the first mark's centre and below the last one's, per end. */
+const RAIL_INSET_PX = TURN_SPACING_PX / 2 + RAIL_PAD_PX
 /** Fade band the mask reserves at a scrollable end. */
 const FADE_PX = 24
 
@@ -117,7 +124,7 @@ const TurnMark = memo(function TurnMark({
 })
 
 function TurnNavigatorRail(
-  { items, activeTurn, busyTurn, onNavigate, t, filter = 'all', filterCounts, onFilterChange, inView = null, onStep }: TurnNavigatorProps,
+  { items, activeTurn, busyTurn, onNavigate, t, filter = 'all', filterCounts, onFilterChange, inView = null, onStep, seenTurn = null }: TurnNavigatorProps,
   ref: ForwardedRef<TurnNavigatorHandle>,
 ) {
   const [previewTurn, setPreviewTurn] = useState<number | null>(null)
@@ -262,7 +269,8 @@ function TurnNavigatorRail(
     scrollToIndex(activeIndex, 'if-needed', behavior)
   }, [activeIndex, items.length, viewHeight, scrollToIndex])
 
-  if (items.length < 2 && filter === 'all') return null
+  // dshfiles (council round 34 B2): two Turns read as a stray glyph; the rail shows from three (a filter keeps it up).
+  if (items.length < 3 && filter === 'all') return null
   const preview = previewIndex === undefined ? undefined : items[previewIndex]
   const previewKind = preview === undefined ? undefined : KIND_LABEL[preview.kind]
   const previewPosition = virtualItems.find(item => item.index === previewIndex)
@@ -276,6 +284,7 @@ function TurnNavigatorRail(
     }
     if (first !== -1 && last >= first) band = { top: RAIL_INSET_PX + first * TURN_SPACING_PX - TURN_SPACING_PX / 2, height: (last - first + 1) * TURN_SPACING_PX }
   }
+  const boundary = seenBoundaryIndex(items, seenTurn)
   const fadeClasses = [css.scroller]
   if (scrollTop > 1) fadeClasses.push(css.fadeTop)
   if (scrollTop < virtualizer.getTotalSize() - viewHeight - 1) fadeClasses.push(css.fadeBottom)
@@ -333,6 +342,15 @@ function TurnNavigatorRail(
           <div ref={scrollerRef} className={fadeClasses.join(' ')}>
             <div ref={virtualizer.containerRef} className={css.marks}>
               {band !== null && <div className={css.band} aria-hidden="true" style={{ top: band.top, height: band.height }} />}
+              {boundary >= 0 && (
+                <div
+                  className={css.seenBoundary}
+                  role="separator"
+                  aria-label={t('chat.turnMap.unreadBoundary')}
+                  data-seen-boundary={boundary}
+                  style={{ top: boundary * TURN_SPACING_PX + RAIL_INSET_PX - TURN_SPACING_PX / 2 }}
+                />
+              )}
               {virtualItems.map(({ index, key }) => {
                 const item = items[index]
                 if (item === undefined) return null
