@@ -57,6 +57,7 @@ Load the matching skill from `.agents/skills/` before the work it covers:
 - `dsh-sessions` — review, watch or debug another DSH thread (digest, tail, export) from a shell.
 - `complete-plan` — when a plan's last task is done and verified: move its durable content into docs and delete it.
 - `traces-first` — when something is slow or failing: read the stored traces (`traces_*` tools) before reading code.
+- `frontend-slowdown` — the DSH browser tab was slow at a given time, or a DevTools trace is attached: read the `frontend-traces` journal and map it to plugins.
 
 Shared skills (`~/.agents/skills/`) for the same kinds of work:
 
