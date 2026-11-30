@@ -17,7 +17,8 @@ beforeEach(() => {
   HTMLElement.prototype.animate = function (this: HTMLElement, keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
     const cancel = vi.fn()
     started.push({ element: this, keyframes: Array.isArray(keyframes) ? keyframes : [], cancel })
-    return { cancel, startTime: null } as unknown as Animation
+    // SAFETY: the component reads only `cancel` and `startTime` of what `animate` returns; the stub has both.
+    return { cancel, startTime: null } as Partial<Animation> as Animation
   }
 })
 

@@ -94,6 +94,7 @@ describe('AnnotationMarks while the draft is idle', () => {
       </Profiler>,
     )
     await animateFrames(animated, 2)
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot of the count before the next frames.
     const settled = commits
     await animateFrames(animated, 10)
     expect(commits).toBe(settled)
