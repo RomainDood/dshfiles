@@ -68,6 +68,15 @@ after; re-record the trace in the user's browser to confirm. Still open from the
 opened), tool-meta's `useHeaderRowReservation` reads and writes layout per tool card on mount (49 ms of forced layout),
 and the journal stream re-assembles the whole conversation window on each event (7–20 ms per event).
 
+**Follow-up, tool-meta (2026-12-01).** `useHeaderRowReservation` measured each timing label in its own layout effect,
+right after the previous card wrote its reservation: read, write, read, write, one page layout per card. The measures
+now join one microtask pass (`reservationPass`) that reads every label width before it writes any frame, and the
+shared `ResizeObserver` feeds the same pass; it still runs before paint. Evidence is the read/write order in
+`tool-call-tree.test.tsx` (`read, write, read, write` before; `read, read, write, write` after), not a browser trace:
+re-record the trace to put a number on it. `observeControlRow` is left as it is: coalescing its mutation measures into
+a frame would save layouts but can paint one frame with the old collapse when a mutation lands after the frame's
+`requestAnimationFrame` phase, which needs a browser to rule out.
+
 ## Client JavaScript parsed at page boot (2026-11-27)
 
 Complaint: the phone over Tailscale was "very very slow"; the live page parsed ~25 MB of decoded client JavaScript
